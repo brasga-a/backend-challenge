@@ -71,3 +71,9 @@
 - Evidência: só documentação.
 - Commit: este commit (`docs: plano de correção …`, ver `git log -1`).
 - Pendências: F3.6 no G7; iniciar G1.
+
+### 2026-11-28 06:35 BRT · Claude · G1 (planejamento)
+- Feito: plano de implementação do G1 em `docs/plans/2026-11-28-plano-g1.md` (8 passos; metade A "banco de testes" antes da metade B "app/health"; escolhas E1–E7 aguardando aprovação: `.env.test` versionado, `migration:*` com `.env.test`, serviço `migrate` one-shot no dev, MikroORM ^6 com `migrationsList`, portas `3000-3002`, `tsconfig.include` com scripts/migrations, pastas `src/config` e `src/database`). Link no roadmap G1.
+- Evidência: só documentação; nada implementado.
+- Commit: não commitado.
+- Pendências: arquiteto aprovar o plano e E1–E7; definir branch de código (discussão main/code/docs).
