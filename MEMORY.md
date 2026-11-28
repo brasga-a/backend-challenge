@@ -7,16 +7,17 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 08:50 BRT · por: Claude
-- **Branch:** `g3-persistence` (de `docs/architecture` + `merge --no-ff origin/main`; commits locais, sem push)
+- **Atualizado em:** 2026-11-28 08:50 BRT · por: Codex
+- **Branch:** `test/g3-persistence` (a partir de `g3-persistence` em `eda0c06`).
 - **Gate:** G0, G1 e G2 fechados e em `main`. G3 ainda **não autorizado** no `handoff.md` (arquiteto precisa atualizar)
-- **Último commit verde:** `test(g2): fortalece testes unitários (mutation testing)` (ver `git log -1`); `bun run test:unit` 210 pass; matriz de mutações 66/69 (3 equivalentes)
+- **Última base verificada:** `eda0c06`, com `4827a6c` no histórico. `bun run test:unit` → 210 pass; matrizes de mutações → 66/69 e 73/75.
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
 - **Próximo passo:** handoff do G3 (começa pela migration 0002, `spec/02`); triagem da revisão do G1 em `docs/reviews/2026-11-28-revisao-g1.md`
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
-- **Bloqueios:** handoff do G3
+- **Experimento:** a suíte de 210 casos detectou 2 das 20 mutações adicionais. Uma cópia com 14 testes propostos detectou 20. [Evidência local](docs/reviews/2026-11-28-cobertura-unitaria-g3-persistence.md).
+- **Bloqueios:** handoff do G3. A análise e as correções dos testes do G3 foram adiadas pelo usuário até a implementação.
 
 ## Aprendizados e armadilhas
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
@@ -44,41 +45,7 @@
 - Pendências: …
 -->
 
-### 2026-11-28 05:40 BRT · Claude · G0 (processo)
-- Feito: criado `docs/gates/roadmap.md` (passo a passo G0–G7 com itens R01–R17 da revisão), este `MEMORY.md`, `GEMINI.md` (`@AGENTS.md`) e seção "Memória compartilhada" no `AGENTS.md`; link do roadmap em `docs/gates/README.md`.
-- Evidência: só documentação, sem código.
-- Commit: não commitado (a pedido do usuário).
-- Pendências: arquiteto triar R01–R17; iniciar G1.
-
-### 2026-11-28 05:50 BRT · Claude · G0 (revisão)
-- Feito: verifiquei R01–R17 de `docs/reviews/2026-11-28-revisao-documentacao.md` contra docs e código; todos procedem. Triagem registrada em `docs/gates/roadmap.md`. Por decisão do usuário, nenhuma correção aplicada nos docs de origem.
-- Evidência: leitura de `design/01`, `design/02`, `design/04`, `spec/01`, `spec/04`, SQL 0001, `wager-settlement.ts`, `wallet.ts`, `wagering-events.ts`.
-- Commit: não commitado.
-- Pendências: arquiteto decidir R03–R15 antes do G3/G4.
-
-### 2026-11-28 06:00 BRT · Claude · G0 (plano de correção F0)
-- Feito: plano `docs/reviews/2026-11-28-plano-correcao-docs.md` (F0–F3, D1–D12); arquiteto aprovou D1–D12 e autorizou editar o handoff. Aplicado F0: regra "README valida ADR" + "Risk/Suggest não é decisão" + comandos fish/bash (AGENTS.md, docs/README.md); handoff G1 (compose de testes sem app, Keycloak no profile auth, `test:schema` só em `wagering_test`, critério de saída em duas partes); comandos de teste com `-f docker-compose.test.yml` (AGENTS, gates/README G7, roadmap G1.8/9 e G7.5); spec/05 (porta 9000, KC_HOSTNAME, issuer×JWKS, profile auth); design/02 (tags fixas).
-- Evidência: `grep -rn "docker compose" AGENTS.md docs/gates docs/design docs/spec` sem comando de teste fora do compose de testes.
-- Commit: não commitado.
-- Pendências: F1 antes do G3; F2 antes do G4; F3 no G7.
-
-### 2026-11-28 06:15 BRT · Claude · G0 (plano de correção F1)
-- Feito: F1 aplicado. ADR-004 Decision (inbox com hash de envelope sob o lock, tabela de 5 casos key/externalId, retry só nas 2 constraints em fork novo, WALLET_NOT_FOUND não reserva key e ack no SQS); ADR-001 (lock antes da inbox, sem fast path, R2 corrigido); ADR-002 (EntitySchema sobre tipos de linha, colunas string + `Money.fromStored`, sem `version: true`, sem SchemaGenerator); ADR-007 (0002 `ck_tx_reversal_resolved`, retry de `uq_tx_single_reversal`, sem `REFERENCE_ALREADY_SETTLED`); **ADR-010 nova** (taxonomia, status por estado, FAILED em tx nova → 500); design/01 reescrito (ordem lock→inbox→idempotência→`settleWager()`→tx→ledger→wallet→outbox; OPENING emite Processed+BalanceChanged; reconciliação com `::numeric(20,2)`); spec/02 (nomes reais, migration 0002 com `result_balance_currency`); spec/03 e ARCHITECTURE §4–§8, §12; invariantes S02/F09/C02/I02/I03; design/04 (helper de versões, C3 com wallet travada).
-- Evidência: `grep -rn "fromMinor\|Money.from()\|ck_tx_rejected_has_code" docs ARCHITECTURE.md AGENTS.md` (fora de docs/reviews) vazio.
-- Commit: não commitado.
-- Pendências: F2 (ADR-009, ADR-011, publisher por entrada, spec/04, métricas, política de leitura D8) antes do G4; F3 no G7. G3 deve começar pela migration 0002.
-
-### 2026-11-28 06:30 BRT · Claude · G0 (plano de correção F2)
-- Feito: F2 aplicado. **ADR-009 nova** (pendentes: 1 s→5 min, 12 tentativas ou 1 h, claim+lease 30 s revalidado sob lock, ordem por chegada entre pendentes da mesma referência); **ADR-011 nova** (consumer: tabela de destino por caso, DLQ explícita com `DeleteMessage` só após envio confirmado, redrive 5, SIGTERM 20 s, fila confiável como limitação); ADR-005 Decision (lote 10, 1 `SendMessageBatch`, `published_at` por entrada, `maxAttempts=1`, timeouts próprios, sem limite de tentativas = limitação; Evidence com duplicata segura e sucesso parcial); ADR-006 (política de leitura D8, R6 rebaixado); ADR-004 R10 (D10); design/02 consumer/publisher/worker; spec/04 eventos v1 = serialização do código; ARCHITECTURE §9–§11, §14 (aponta para design/03), §16; design/03 (+4 métricas); spec/03 e spec/05 (papéis).
-- Evidência: `grep -rn "LIMIT 50\|operator|provider\`" docs ARCHITECTURE.md` (fora de docs/reviews) vazio.
-- Commit: não commitado.
-- Pendências: F3 (editorial) no G7. G1 é o próximo passo de código.
-
-### 2026-11-28 06:25 BRT · Claude · G0 (plano de correção F3.1–F3.5 + commit)
-- Feito: validation-checklist (regra de idempotência corrigida, carga como diferencial, ADR-009/010/011 na matriz); gates/README (G0/G2 marcados); INV-F10 (§7, regra 2); template das ADRs (`## Risk`); ADR-005 riscos numerados R1–R7; ADR-008 Context. Commit único com toda a documentação do dia, a pedido do usuário.
-- Evidência: só documentação.
-- Commit: este commit (`docs: plano de correção …`, ver `git log -1`).
-- Pendências: F3.6 no G7; iniciar G1.
+[Entradas do G0](docs/memory/log-2026-11-28.md)
 
 ### 2026-11-28 06:35 BRT · Claude · G1 (planejamento)
 - Feito: plano de implementação do G1 em `docs/plans/2026-11-28-plano-g1.md` (8 passos; metade A "banco de testes" antes da metade B "app/health"; escolhas E1–E7 aguardando aprovação: `.env.test` versionado, `migration:*` com `.env.test`, serviço `migrate` one-shot no dev, MikroORM ^6 com `migrationsList`, portas `3000-3002`, `tsconfig.include` com scripts/migrations, pastas `src/config` e `src/database`). Link no roadmap G1.
@@ -152,3 +119,9 @@
 - Evidência: `bun run test:unit` → 210 pass, 0 fail; `tsc` estrito incluindo testes → OK; `bun run check:domain-purity` → OK; `muts.py` + `mut.py` → 66 de 69 mortas (sobrevivem W4, W5, L2, equivalentes).
 - Commit: ver `git log -1` (local, sem push)
 - Pendências: handoff do G3; opcional trocar `throw new Error` por `InvalidTransactionStateError` em `settleWager` (exige aprovação, `domain/` congelado).
+
+### 2026-11-28 08:50 BRT · Codex · G2 (experimento em g3-persistence)
+- Feito: criei `test/g3-persistence` a partir de `eda0c06`. Comparei três matrizes antes e depois de `4827a6c` e preparei 14 testes complementares em cópia isolada. A [evidência](docs/reviews/2026-11-28-cobertura-unitaria-g3-persistence.md) ficou na branch local.
+- Evidência: `bun run test:unit --coverage --reporter=dots` → 153 pass / 95,07% antes, 210 pass / 98,14% depois e 224 pass / 98,89% na proposta. Matrizes → 33/69 e 49/75 antes, 66/69 e 73/75 depois. Matriz adicional → 2/20 antes e depois, 20/20 na proposta. `typecheck`, `check:domain-purity`, TypeScript estrito com os testes e `git apply --check` do patch passaram.
+- Commit: este commit (`docs(test): registra experimento unitário local na g3-persistence`).
+- Pendências: análise e correções dos testes após a implementação do G3, a pedido do usuário.
