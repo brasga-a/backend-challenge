@@ -128,3 +128,9 @@
 - Evidência: do zero: test:schema ALL PASSED; `bun run test` 582 pass/0 fail; typecheck, typecheck:tests, purity OK; `bun run test:load --scenario all` 3 cenários válidos (`53d712c`); `bun run smoke` 12/12. `docs/reviews/2026-11-28-evidencia-g7.md`.
 - Commit: `chore(g7): …` … `docs(g7): evidência do gate`
 - Pendências: revisão do arquiteto; decisão das ADR-012/013; merge do PR #6 e depois `git merge origin/main` na `g7-delivery` e PR do G7.
+
+### 2026-11-28 18:10 BRT · Claude · Revisão B (falhas e caos), pós-G7
+- Feito: revisão independente da `main` em `c620567` com testes de caos (proxy TCP entre app e PostgreSQL, PG fora, partição, SIGKILL, Keycloak fora, pool). Relatório `docs/reviews/2026-11-28-revisao-b-falhas.md`, reproduções em `docs/reviews/2026-11-28-revisao-b-falhas/repro/` (scripts, fora do `bun run test`). 3 graves (ECONNRESET → FAILED terminal; partição trava a wallet sem limite; PG fora ~70 s manda a fila para a DLQ), 3 moderados, 2 baixos. Nenhum código de produção alterado. Divergência registrada: G6 (PR #6, `2b6c947`) e G7 (PR #7, `c620567`) já estão na `main`; o "Estado atual" acima ainda diz "aguarda merge" (não reescrito aqui para não conflitar com a revisão paralela).
+- Evidência: `env -u BUN_OPTIONS bun run test` → 582 pass/0 fail; `r1`…`r7` com saída no relatório.
+- Commit: `docs(review-b): revisão de falhas e caos` na branch `review-b-falhas`
+- Pendências: decisão do arquiteto sobre G1–G3, M1–M3 (correção só com aprovação).
