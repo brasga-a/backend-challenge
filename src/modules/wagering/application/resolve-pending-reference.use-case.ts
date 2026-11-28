@@ -58,7 +58,9 @@ export class ResolvePendingReferenceUseCase {
   async resolve(claim: PendingClaim): Promise<PendingResolution> {
     const timing = new LockTiming(this.monotonic, this.observer);
     try {
-      const resolution = await this.runner.financial((repos) => this.resolveLocked(repos, claim, timing));
+      const resolution = await this.runner.financial((repos) => this.resolveLocked(repos, claim, timing), {
+        walletId: claim.walletId,
+      });
       timing.released();
       return resolution;
     } catch (error) {

@@ -146,12 +146,20 @@ export class LockTiming {
   }
 }
 
+export interface FinancialOptions {
+  /**
+   * Wallet que a transação vai travar. Com ela, a transação passa antes por um portão por wallet da instância
+   * (plano do G8, D9): só uma por wallet pega conexão do pool; as outras esperam fora do pool.
+   */
+  walletId?: string;
+}
+
 export interface TransactionRunner {
   /**
    * Transação financeira: `em.fork()` novo, READ COMMITTED, `SET LOCAL lock_timeout = '2s'` e
    * `statement_timeout = '5s'` (ADR-001). Erros do banco saem normalizados (DatabaseError, LockTimeoutError…).
    */
-  financial<T>(work: (repos: Repositories) => Promise<T>): Promise<T>;
+  financial<T>(work: (repos: Repositories) => Promise<T>, options?: FinancialOptions): Promise<T>;
   /** Transação comum (criação de wallet, gravação de FAILED). */
   transaction<T>(work: (repos: Repositories) => Promise<T>): Promise<T>;
   /** Leituras fora de transação, num fork próprio. */

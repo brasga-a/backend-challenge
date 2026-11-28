@@ -103,7 +103,9 @@ export class ProcessWagerTransactionUseCase {
     const candidate = this.newTransaction(cmd, payloadHash);
     const timing = new LockTiming(this.monotonic, this.observer);
     try {
-      const result = await this.runner.financial((repos) => this.process(repos, cmd, hashes, candidate, timing));
+      const result = await this.runner.financial((repos) => this.process(repos, cmd, hashes, candidate, timing), {
+        walletId: cmd.request.walletId,
+      });
       timing.released();
       return { type: 'DONE', result };
     } catch (error) {

@@ -1,7 +1,8 @@
 import { DriverException, type MikroORM } from '@mikro-orm/postgresql';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ApplicationError, DatabaseError, LockTimeoutError, TransientError } from '../application/errors';
-import type { Repositories, TransactionRunner } from '../application/ports';
+import type { FinancialOptions, Repositories, TransactionRunner } from '../application/ports';
+import { KeyedGate } from './keyed-gate';
 import { MikroOrmInboxRepository } from '../modules/messaging/infrastructure/inbox.repository';
 import { MikroOrmOutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
 import { MikroOrmWagerTransactionRepository } from '../modules/wagering/infrastructure/wager-transaction.repository';
@@ -49,18 +50,29 @@ export function normalizeDatabaseError(error: unknown): unknown {
   return error;
 }
 
+/** O portão espera o mesmo prazo do `lock_timeout` (2 s). */
+const WALLET_GATE_TIMEOUT_MS = 2_000;
+
 export interface TransactionRunnerOptions {
   /** `FAULT_INJECT=fail_before_commit` (só em NODE_ENV=test, design/02): falha a transação financeira antes do commit. */
   failBeforeCommit?: boolean;
 }
 
 export class MikroOrmTransactionRunner implements TransactionRunner {
+  private readonly walletGate = new KeyedGate(WALLET_GATE_TIMEOUT_MS);
+
   constructor(
     private readonly orm: MikroORM,
     private readonly options: TransactionRunnerOptions = {},
   ) {}
 
-  async financial<T>(work: (repos: Repositories) => Promise<T>): Promise<T> {
+  async financial<T>(work: (repos: Repositories) => Promise<T>, options: FinancialOptions = {}): Promise<T> {
+    const { walletId } = options;
+    if (walletId === undefined) return this.runFinancial(work);
+    return this.walletGate.run(walletId, () => this.runFinancial(work));
+  }
+
+  private async runFinancial<T>(work: (repos: Repositories) => Promise<T>): Promise<T> {
     try {
       return await this.orm.em.fork().transactional(async (em) => {
         await em.execute(`SET LOCAL lock_timeout = '${FINANCIAL_LOCK_TIMEOUT}'`);
