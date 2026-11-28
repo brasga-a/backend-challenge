@@ -7,11 +7,11 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 07:41 BRT · por: Codex
+- **Atualizado em:** 2026-11-28 07:49 BRT · por: Codex
 - **Branch:** `test/g1-infra`, experimento local a partir de `g1-infra` em `71eba63` (mesmo commit da referência local `origin/g1-infra`).
 - **Gate:** G1 (infra + esqueleto) **implementado**; G1.1–G1.9 `[x]` no roadmap; aguarda revisão do arquiteto e atualização do `handoff.md`
 - **Último commit verde do G1:** `71eba63` (`docs(g1): evidência do gate`); critério de saída A e B verdes, regressão G2 verde na base.
-- **Experimento:** `/health/live` retorna 404 nesta branch; a rota temporária `/health/liveness` retorna 200. A suíte unitária segue verde. A revisão reproduziu 75 mutações isoladas. A suíte original detectou 49 e a cópia com 26 testes complementares detectou 73. [Evidência](docs/reviews/2026-11-28-cobertura-unitaria-g2.md).
+- **Experimento:** `/health/live` retorna 404 nesta branch; a rota temporária `/health/liveness` retorna 200. A suíte unitária segue verde. A revisão reproduziu 75 mutações isoladas. A suíte original detectou 49 e a cópia com 26 testes complementares detectou 73. O review também registra as checagens de infraestrutura do G1 e os testes fora do ciclo executado. [Evidência](docs/reviews/2026-11-28-cobertura-unitaria-g2.md).
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
@@ -117,3 +117,9 @@
 - Evidência: `bun run test:unit --coverage --reporter=dots` → 153 pass e 95,07% de linhas na branch, 179 pass e 98,49% na cópia com os testes. A matriz passou de 49 para 73 mutações detectadas. As 2 restantes preservaram a rejeição por moeda nos casos exercitados. `bun run typecheck`, checagem estrita do novo arquivo e `git apply --check` do patch → exit 0.
 - Commit: este commit (`docs(test): registra cobertura unitária do G2`).
 - Pendências: aplicação dos testes no G2 requer aprovação conforme o handoff.
+
+### 2026-11-28 07:49 BRT · Codex · G1/G2 (review de cobertura)
+- Feito: acrescentei ao [review unitário](docs/reviews/2026-11-28-cobertura-unitaria-g2.md) a evidência de testes fora do domínio do G1 e os cenários fora do ciclo já implementado, incluindo as automações propostas do G1, C1–C8 e os testes dos gates G3–G7.
+- Evidência: `bun run test:unit --reporter=dots` → 153 pass, 0 fail · `bun run typecheck` e `docker compose config --quiet` nas duas configurações → exit 0. Cenários de runtime documentados com base na evidência já registrada.
+- Commit: este commit (`docs(test): documenta testes fora do domínio`).
+- Pendências: automações e suítes complementares seguem seus escopos de gate.
