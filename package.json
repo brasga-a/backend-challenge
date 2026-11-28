@@ -11,7 +11,9 @@
     "test:concurrency": "bun test test/concurrency",
     "test:load": "bun run test/load/run.ts",
     "test:schema": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f test/schema/schema-check.sql",
-    "check:domain-purity": "bun run scripts/check-domain-purity.ts"
+    "check:domain-purity": "bun run scripts/check-domain-purity.ts",
+    "migration:up": "bun --env-file=.env.test scripts/migrate.ts up",
+    "migration:down": "bun --env-file=.env.test scripts/migrate.ts down"
   },
   "dependencies": {
     "@aws-sdk/client-sqs": "^3.1179.0",

@@ -91,3 +91,9 @@
 - Evidência: `docker compose -f docker-compose.test.yml up -d --wait` → PG e LocalStack healthy (~40 s com pull), Keycloak ausente · `awslocal sqs list-queues` → 3 filas · `get-queue-attributes` → `maxReceiveCount` "5", `FifoQueue` true · rodar o init de novo → OK (idempotente) · `--profile auth up -d --wait keycloak` → healthy em ~54 s, issuer `http://localhost:18080/realms/wagering`.
 - Commit: `feat(g1): compose de testes e filas SQS`
 - Pendências: passo 3 do plano (MikroORM + migration 0001).
+
+### 2026-11-28 07:05 BRT · Claude · G1 passo 7 (MikroORM + Migration0001Initial)
+- Feito: `src/database/mikro-orm.config.ts` (`createOrmConfig(url)`: `entities: []`, `warnWhenNoEntities: false`, Migrator com `migrationsList` explícito, `transactional`/`allOrNothing`, `snapshot: false`, timeouts curtos de pool/conexão); `migrations/Migration0001Initial.ts` lê `migrations/sql/0001_initial.{up,down}.sql` inteiro num único `addSql` (SQL não copiado); `scripts/migrate.ts` (`up` / `down` até zero; aborta com `NODE_ENV=test` fora de `:55432/wagering_test`); scripts `migration:up`/`migration:down` com `.env.test` (E2).
+- Evidência: `bun run migration:up` → Applied Migration0001Initial · `migration:down` → Reverted, executadas [] · `migration:up` → Applied · `migration:up` de novo → nada a fazer · `psql \dt` → wallets, wager_transactions, wallet_ledger_entries, inbox_messages, outbox_messages, mikro_orm_migrations · `env NODE_ENV=test DATABASE_URL=…:5432/wagering bun scripts/migrate.ts down` → abortado, exit 1 · `bun run typecheck` OK.
+- Commit: `feat(g1): mikroorm e migration 0001`
+- Pendências: passo 4 do plano (`test:schema`).
