@@ -12,6 +12,10 @@ x-app-env: &app-env
   SQS_WAGER_DLQ_NAME: wager-transactions-dlq.fifo
   SQS_EVENTS_QUEUE_NAME: wagering-events.fifo
   LOG_LEVEL: info
+  # spec/05: o `iss` é sempre o do host (KC_HOSTNAME); as chaves vêm pela rede do compose
+  AUTH_ISSUER_URL: http://localhost:8080/realms/wagering
+  AUTH_JWKS_URL: http://keycloak:8080/realms/wagering/protocol/openid-connect/certs
+  AUTH_AUDIENCE: wagering-api
 
 services:
   postgres:

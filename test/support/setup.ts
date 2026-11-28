@@ -27,6 +27,14 @@ try {
   throw new Error(`LocalStack de testes inacessível (${String(error)}); ${HINT}`);
 }
 
+// G5: Keycloak do compose de testes (sem profile a partir do G5; plano D3)
+try {
+  const res = await fetch(`${requireEnv('AUTH_ISSUER_URL')}/.well-known/openid-configuration`, { signal: AbortSignal.timeout(3_000) });
+  if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+} catch (error) {
+  throw new Error(`Keycloak de testes inacessível (${String(error)}); ${HINT}`);
+}
+
 const migrate = Bun.spawn(['bun', 'scripts/migrate.ts', 'up'], { env: process.env, stdout: 'pipe', stderr: 'pipe' });
 if ((await migrate.exited) !== 0) {
   throw new Error(`migration:up falhou no preload:\n${await new Response(migrate.stderr).text()}`);
