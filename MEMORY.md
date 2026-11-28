@@ -1,0 +1,73 @@
+# MEMORY.md — memória compartilhada entre agentes
+
+> Contexto de trabalho para qualquer modelo (Claude, Gemini, 6.2 Sol, Codex…).
+> **Não é fonte de decisão**: regras em `AGENTS.md`, decisões em `docs/adrs/`, escopo em `docs/gates/handoff.md`, passos em `docs/gates/roadmap.md`.
+> Protocolo de atualização: seção "Memória compartilhada" do [`AGENTS.md`](AGENTS.md).
+
+## Estado atual
+<!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
+
+- **Atualizado em:** 2026-11-28 06:25 BRT · por: Claude
+- **Branch:** `docs/architecture`
+- **Gate autorizado:** G1 (infra + esqueleto) — ver `docs/gates/handoff.md` (já alinhado à ADR-008)
+- **Último commit verde de código:** `1e51a13` (G2 domínio: 153 testes unitários, domain-purity, tsc estrito)
+- **Último commit:** `docs: plano de correção F0–F3.5 …` (ver `git log -1`) — toda a documentação de 2026-11-28 commitada
+- **Próximo passo:** G1 passo 1 do `docs/gates/roadmap.md` (dependências)
+- **Plano de correção:** `docs/reviews/2026-11-28-plano-correcao-docs.md` — D1–D12 aprovadas; F0, F1, F2 e F3.1–F3.5 aplicados; resta F3.6 (README do projeto) no G7
+- **Lembretes para o código:** G3 começa pela migration 0002 (`spec/02`); ADRs 009/010/011 são novas e Accepted
+- **Bloqueios:** nenhum
+
+## Aprendizados e armadilhas
+<!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
+
+- `CLAUDE.md` e `GEMINI.md` só importam `AGENTS.md`; não coloque regras neles.
+- O usuário usa **fish**: nada de `export`/`source .env`; env via `bun --env-file=` nos scripts.
+- `docs/reviews/2026-11-28-revisao-documentacao.md` chama a ADR-008 de "Proposed"; hoje está Accepted (revisão é histórica, não editar).
+- Seções *Risk/Suggest* não commitadas nas ADRs 001–007 são sugestões, não decisão (ex.: ADR-001 R4 replay antes do lock contraria `design/01`).
+- `design/01` passos 5–6: ledger precisa ser inserido **depois** da tx (FK imediata) — R06.
+- Wallet aberta com saldo 0 começa em `version 1` sem lançamento; 1º lançamento é v2 — R15.
+
+## Log
+<!-- Só acrescente no FIM. Nunca edite ou apague entradas antigas. Formato fixo abaixo.
+### AAAA-MM-DD HH:MM BRT · <modelo> · <gate/passo>
+- Feito: …
+- Evidência: `<comando>` → <resultado resumido>
+- Commit: <hash ou "não commitado">
+- Pendências: …
+-->
+
+### 2026-11-28 05:40 BRT · Claude · G0 (processo)
+- Feito: criado `docs/gates/roadmap.md` (passo a passo G0–G7 com itens R01–R17 da revisão), este `MEMORY.md`, `GEMINI.md` (`@AGENTS.md`) e seção "Memória compartilhada" no `AGENTS.md`; link do roadmap em `docs/gates/README.md`.
+- Evidência: só documentação, sem código.
+- Commit: não commitado (a pedido do usuário).
+- Pendências: arquiteto triar R01–R17; iniciar G1.
+
+### 2026-11-28 05:50 BRT · Claude · G0 (revisão)
+- Feito: verifiquei R01–R17 de `docs/reviews/2026-11-28-revisao-documentacao.md` contra docs e código; todos procedem. Triagem registrada em `docs/gates/roadmap.md`. Por decisão do usuário, nenhuma correção aplicada nos docs de origem.
+- Evidência: leitura de `design/01`, `design/02`, `design/04`, `spec/01`, `spec/04`, SQL 0001, `wager-settlement.ts`, `wallet.ts`, `wagering-events.ts`.
+- Commit: não commitado.
+- Pendências: arquiteto decidir R03–R15 antes do G3/G4.
+
+### 2026-11-28 06:00 BRT · Claude · G0 (plano de correção F0)
+- Feito: plano `docs/reviews/2026-11-28-plano-correcao-docs.md` (F0–F3, D1–D12); arquiteto aprovou D1–D12 e autorizou editar o handoff. Aplicado F0: regra "README valida ADR" + "Risk/Suggest não é decisão" + comandos fish/bash (AGENTS.md, docs/README.md); handoff G1 (compose de testes sem app, Keycloak no profile auth, `test:schema` só em `wagering_test`, critério de saída em duas partes); comandos de teste com `-f docker-compose.test.yml` (AGENTS, gates/README G7, roadmap G1.8/9 e G7.5); spec/05 (porta 9000, KC_HOSTNAME, issuer×JWKS, profile auth); design/02 (tags fixas).
+- Evidência: `grep -rn "docker compose" AGENTS.md docs/gates docs/design docs/spec` sem comando de teste fora do compose de testes.
+- Commit: não commitado.
+- Pendências: F1 antes do G3; F2 antes do G4; F3 no G7.
+
+### 2026-11-28 06:15 BRT · Claude · G0 (plano de correção F1)
+- Feito: F1 aplicado. ADR-004 Decision (inbox com hash de envelope sob o lock, tabela de 5 casos key/externalId, retry só nas 2 constraints em fork novo, WALLET_NOT_FOUND não reserva key e ack no SQS); ADR-001 (lock antes da inbox, sem fast path, R2 corrigido); ADR-002 (EntitySchema sobre tipos de linha, colunas string + `Money.fromStored`, sem `version: true`, sem SchemaGenerator); ADR-007 (0002 `ck_tx_reversal_resolved`, retry de `uq_tx_single_reversal`, sem `REFERENCE_ALREADY_SETTLED`); **ADR-010 nova** (taxonomia, status por estado, FAILED em tx nova → 500); design/01 reescrito (ordem lock→inbox→idempotência→`settleWager()`→tx→ledger→wallet→outbox; OPENING emite Processed+BalanceChanged; reconciliação com `::numeric(20,2)`); spec/02 (nomes reais, migration 0002 com `result_balance_currency`); spec/03 e ARCHITECTURE §4–§8, §12; invariantes S02/F09/C02/I02/I03; design/04 (helper de versões, C3 com wallet travada).
+- Evidência: `grep -rn "fromMinor\|Money.from()\|ck_tx_rejected_has_code" docs ARCHITECTURE.md AGENTS.md` (fora de docs/reviews) vazio.
+- Commit: não commitado.
+- Pendências: F2 (ADR-009, ADR-011, publisher por entrada, spec/04, métricas, política de leitura D8) antes do G4; F3 no G7. G3 deve começar pela migration 0002.
+
+### 2026-11-28 06:30 BRT · Claude · G0 (plano de correção F2)
+- Feito: F2 aplicado. **ADR-009 nova** (pendentes: 1 s→5 min, 12 tentativas ou 1 h, claim+lease 30 s revalidado sob lock, ordem por chegada entre pendentes da mesma referência); **ADR-011 nova** (consumer: tabela de destino por caso, DLQ explícita com `DeleteMessage` só após envio confirmado, redrive 5, SIGTERM 20 s, fila confiável como limitação); ADR-005 Decision (lote 10, 1 `SendMessageBatch`, `published_at` por entrada, `maxAttempts=1`, timeouts próprios, sem limite de tentativas = limitação; Evidence com duplicata segura e sucesso parcial); ADR-006 (política de leitura D8, R6 rebaixado); ADR-004 R10 (D10); design/02 consumer/publisher/worker; spec/04 eventos v1 = serialização do código; ARCHITECTURE §9–§11, §14 (aponta para design/03), §16; design/03 (+4 métricas); spec/03 e spec/05 (papéis).
+- Evidência: `grep -rn "LIMIT 50\|operator|provider\`" docs ARCHITECTURE.md` (fora de docs/reviews) vazio.
+- Commit: não commitado.
+- Pendências: F3 (editorial) no G7. G1 é o próximo passo de código.
+
+### 2026-11-28 06:25 BRT · Claude · G0 (plano de correção F3.1–F3.5 + commit)
+- Feito: validation-checklist (regra de idempotência corrigida, carga como diferencial, ADR-009/010/011 na matriz); gates/README (G0/G2 marcados); INV-F10 (§7, regra 2); template das ADRs (`## Risk`); ADR-005 riscos numerados R1–R7; ADR-008 Context. Commit único com toda a documentação do dia, a pedido do usuário.
+- Evidência: só documentação.
+- Commit: este commit (`docs: plano de correção …`, ver `git log -1`).
+- Pendências: F3.6 no G7; iniciar G1.
