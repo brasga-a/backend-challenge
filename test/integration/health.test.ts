@@ -6,9 +6,9 @@ import { type RunningApp, startApp } from '../support/app';
 let app: RunningApp;
 beforeAll(async () => {
   app = await startApp();
-});
+}, 30_000);
 afterAll(async () => {
-  await app.stop();
+  await app?.stop();
 });
 
 describe('health', () => {

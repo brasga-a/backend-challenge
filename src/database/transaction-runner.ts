@@ -1,0 +1,84 @@
+import { DriverException, type MikroORM } from '@mikro-orm/postgresql';
+import type { EntityManager } from '@mikro-orm/postgresql';
+import { ApplicationError, DatabaseError, LockTimeoutError, TransientError } from '../application/errors';
+import type { Repositories, TransactionRunner } from '../application/ports';
+import { MikroOrmOutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
+import { MikroOrmWagerTransactionRepository } from '../modules/wagering/infrastructure/wager-transaction.repository';
+import { MikroOrmLedgerRepository, MikroOrmWalletRepository } from '../modules/wallet/infrastructure/wallet.repository';
+
+/** Timeouts da transação financeira (ADR-001 Decision). */
+export const FINANCIAL_LOCK_TIMEOUT = '2s';
+export const FINANCIAL_STATEMENT_TIMEOUT = '5s';
+
+export function repositoriesFor(em: EntityManager): Repositories {
+  return {
+    wallets: new MikroOrmWalletRepository(em),
+    ledger: new MikroOrmLedgerRepository(em),
+    transactions: new MikroOrmWagerTransactionRepository(em),
+    outbox: new MikroOrmOutboxRepository(em),
+  };
+}
+
+/** Normaliza erros do driver para a aplicação decidir por SQLSTATE + constraint (sem conhecer o MikroORM). */
+export function normalizeDatabaseError(error: unknown): unknown {
+  if (error instanceof ApplicationError) return error;
+  if (error instanceof DriverException) {
+    const code = typeof error.code === 'string' ? error.code : undefined;
+    const constraint = (error as DriverException & { constraint?: unknown }).constraint;
+    if (code === '55P03') return new LockTimeoutError(error);
+    return new DatabaseError(code, typeof constraint === 'string' ? constraint : undefined, error);
+  }
+  if (error instanceof Error && /timeout|ECONNREFUSED|ECONNRESET|Connection terminated|pool/i.test(error.message)) {
+    return new TransientError(`falha de conexão com o banco: ${error.message}`, error);
+  }
+  return error;
+}
+
+export interface TransactionRunnerOptions {
+  /** `FAULT_INJECT=fail_before_commit` (só em NODE_ENV=test, design/02): falha a transação financeira antes do commit. */
+  failBeforeCommit?: boolean;
+}
+
+export class MikroOrmTransactionRunner implements TransactionRunner {
+  constructor(
+    private readonly orm: MikroORM,
+    private readonly options: TransactionRunnerOptions = {},
+  ) {}
+
+  async financial<T>(work: (repos: Repositories) => Promise<T>): Promise<T> {
+    try {
+      return await this.orm.em.fork().transactional(async (em) => {
+        await em.execute(`SET LOCAL lock_timeout = '${FINANCIAL_LOCK_TIMEOUT}'`);
+        await em.execute(`SET LOCAL statement_timeout = '${FINANCIAL_STATEMENT_TIMEOUT}'`);
+        const result = await work(repositoriesFor(em));
+        if (this.options.failBeforeCommit) throw new FaultInjectedError();
+        return result;
+      });
+    } catch (error) {
+      throw normalizeDatabaseError(error);
+    }
+  }
+
+  async transaction<T>(work: (repos: Repositories) => Promise<T>): Promise<T> {
+    try {
+      return await this.orm.em.fork().transactional(async (em) => work(repositoriesFor(em)));
+    } catch (error) {
+      throw normalizeDatabaseError(error);
+    }
+  }
+
+  async read<T>(work: (repos: Repositories) => Promise<T>): Promise<T> {
+    try {
+      return await work(repositoriesFor(this.orm.em.fork()));
+    } catch (error) {
+      throw normalizeDatabaseError(error);
+    }
+  }
+}
+
+/** Falha proposital do `FAULT_INJECT=fail_before_commit`; vira 503 (transitória) para o cliente reenviar. */
+export class FaultInjectedError extends TransientError {
+  constructor() {
+    super('FAULT_INJECT=fail_before_commit');
+  }
+}

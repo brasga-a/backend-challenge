@@ -8,6 +8,14 @@ export interface RunningApp {
   stop: () => Promise<void>;
 }
 
+/**
+ * Env do processo de teste sem MIKRO_ORM_*: o próprio MikroORM grava `MIKRO_ORM_COLORS` em process.env quando
+ * é iniciado no processo de teste, e a app recusa qualquer MIKRO_ORM_* no boot. Só o teste pode pedir um (override).
+ */
+function inheritedEnv(): Record<string, string | undefined> {
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('MIKRO_ORM_')));
+}
+
 async function freePort(): Promise<number> {
   const server = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
   const { port } = server;
@@ -22,7 +30,7 @@ async function freePort(): Promise<number> {
 export async function startApp(overrides: Record<string, string> = {}, { waitReady = true } = {}): Promise<RunningApp> {
   const port = await freePort();
   const proc = Bun.spawn(['bun', 'src/main.ts'], {
-    env: { ...process.env, PORT: String(port), ...overrides },
+    env: { ...inheritedEnv(), PORT: String(port), ...overrides },
     stdin: 'ignore',
     stdout: 'pipe',
     stderr: 'pipe',
