@@ -1,0 +1,111 @@
+# Ambiente de DEV / demonstração manual: `docker compose up -d --wait --scale app=3`.
+# Testes automatizados usam docker-compose.test.yml (ADR-008).
+
+x-app-env: &app-env
+  PORT: "3000"
+  DATABASE_URL: postgres://wagering:wagering@postgres:5432/wagering
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  SQS_ENDPOINT: http://localstack:4566
+  SQS_WAGER_QUEUE_NAME: wager-transactions.fifo
+  SQS_WAGER_DLQ_NAME: wager-transactions-dlq.fifo
+  SQS_EVENTS_QUEUE_NAME: wagering-events.fifo
+  LOG_LEVEL: info
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_DB: wagering
+      POSTGRES_USER: wagering
+      POSTGRES_PASSWORD: wagering
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "wagering", "-d", "wagering"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  localstack:
+    image: localstack/localstack:4.14.0
+    environment:
+      SERVICES: sqs
+      AWS_DEFAULT_REGION: us-east-1
+    ports:
+      - "4566:4566"
+    volumes:
+      - ./infra/localstack/init-sqs.sh:/etc/localstack/init/ready.d/init-sqs.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": *true'"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.6.2
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:8080
+    ports:
+      - "8080:8080"
+      - "9000:9000"
+    volumes:
+      - ./infra/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  # One-shot: migra uma vez antes das réplicas (com --scale app=3, migrar no boot da app
+  # faria 3 processos disputarem a mesma migration).
+  migrate:
+    build: .
+    image: wagering-app:dev
+    command: ["bun", "scripts/migrate.ts", "up"]
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://wagering:wagering@postgres:5432/wagering
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  app:
+    build: .
+    image: wagering-app:dev
+    environment:
+      <<: *app-env
+      NODE_ENV: development
+    ports:
+      # Faixa: cada réplica do --scale pega uma porta. APP_PORTS troca a faixa se 3000 estiver ocupada.
+      - "${APP_PORTS:-3000-3002}:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      localstack:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      # A imagem do Bun não tem curl.
+      test: ["CMD", "bun", "-e", "fetch('http://localhost:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+volumes:
+  pgdata:
