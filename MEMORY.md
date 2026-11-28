@@ -7,10 +7,11 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 07:03 BRT · por: Claude
-- **Branch:** `g1-infra` (a partir de `docs/architecture`; commits locais, sem push)
+- **Atualizado em:** 2026-11-28 07:34 BRT · por: Codex
+- **Branch:** `test/g1-infra`, experimento local a partir de `g1-infra` em `71eba63` (mesmo commit da referência local `origin/g1-infra`).
 - **Gate:** G1 (infra + esqueleto) **implementado**; G1.1–G1.9 `[x]` no roadmap; aguarda revisão do arquiteto e atualização do `handoff.md`
-- **Último commit verde de código:** `docs(g1): evidência do gate` (ver `git log -1`); critério de saída A e B verdes, regressão G2 verde
+- **Último commit verde do G1:** `71eba63` (`docs(g1): evidência do gate`); critério de saída A e B verdes, regressão G2 verde na base.
+- **Experimento:** `/health/live` retorna 404 nesta branch; a rota temporária `/health/liveness` retorna 200. A suíte unitária segue verde. Uma alteração de versão da wallet em cópia temporária foi detectada por 5 testes.
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
@@ -138,3 +139,9 @@
 - Desvios do plano: `FAULT_INJECT` só com `NODE_ENV=test` (design/02; plano dizia "proibido em produção"); `APP_PORTS` no compose de dev; 503 via `ServiceUnavailableException` (sem `@types/express`); `connect: false` no ORM da app.
 - Commit: `docs(g1): evidência do gate`
 - Pendências: revisão do arquiteto; push/PR da `g1-infra` só com autorização; handoff do G3.
+
+### 2026-11-28 07:34 BRT · Codex · G1 (experimento pós-gate)
+- Feito: branch local `test/g1-infra` a partir de `71eba63`. `git status` mostrou `g1-infra` alinhada à referência local `origin/g1-infra`, em divergência com a descrição anterior de commits só locais. Renomeada a rota de liveness na branch experimental.
+- Evidência: `bun run test:unit` → 153 pass, 0 fail na base e na branch; `bun run typecheck` → exit 0. Smoke HTTP local → `/health/live` 200 na base e 404 na branch; `/health/liveness` 200 na branch. `bun run test:unit` em cópia temporária com incremento de versão da wallet de 2 em vez de 1 → 148 pass, 5 fail, exit 1.
+- Commit: este commit (`test(g1): introduz regressão de liveness`).
+- Pendências: revisão do G1 e handoff do G3.

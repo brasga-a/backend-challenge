@@ -7,7 +7,7 @@ export class HealthController {
   constructor(@Inject(HealthService) private readonly health: HealthService) {}
 
   /** Liveness: só o processo; não toca dependências. */
-  @Get('live')
+  @Get('liveness')
   live(): { status: 'ok' } {
     return { status: 'ok' };
   }
