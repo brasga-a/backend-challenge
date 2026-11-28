@@ -7,16 +7,16 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 13:15 BRT · por: Claude
-- **Branch:** `g4-messaging` (pushed em `origin/g4-messaging`; PR para a `main` aberto, aguardando revisão)
-- **Gate:** G0–G3 fechados (G3 na `main`, PR #3). **G4 implementado** (plano `docs/plans/2026-11-28-plano-g4.md`, D1–D12 aprovados; roadmap G4.1–G4.8 `[x]`); aguarda revisão do arquiteto e merge
-- **Último commit verde:** `docs(g4): evidência do gate` (ver `git log -1`). Do zero: test:schema ok; unit 341, integration 75, concurrency 9 (C1–C8) pass; typecheck, typecheck:tests e purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g4.md`
+- **Atualizado em:** 2026-11-28 14:45 BRT · por: Claude
+- **Branch:** `g5-auth`, criada da `main` em `674d3bd` (merge do PR #4, G4). Pushed em `origin/g5-auth`
+- **Gate:** G0–G4 fechados (G4 na `main`, PR #4). **G5 (auth) planejado, não autorizado**: plano `docs/plans/2026-11-28-plano-g5.md` com D1–D12 aguardando o arquiteto; `handoff.md` ainda é o do G4
+- **Último commit verde:** merge `674d3bd` na `main`. Evidência do G4: unit 341, integration 75, concurrency 9 (C1–C8). `docs/reviews/2026-11-28-evidencia-g4.md`
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
-- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
+- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x (já no package.json)
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** revisão/merge do G4; depois handoff do G5 (auth) ou G6 (métricas: ligar os ganchos do D1 ao `prom-client`)
+- **Próximo passo:** arquiteto aprovar D1–D12 do plano do G5 e atualizar o `handoff.md`; depois implementar passos 0–5 do plano. Alternativa: pular o G5 (cortável) e ir ao G6
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
-- **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
+- **Bloqueios:** aprovação do plano do G5. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
 ## Aprendizados e armadilhas
 - `em.execute` (SQL cru do MikroORM) devolve `timestamptz` como **string**, não `Date`: converta com `new Date(...)` (o publisher quebrou com `occurredAt.getTime is not a function`).
@@ -96,4 +96,10 @@
 - Evidência: do zero (compose down -v/up): migration:up 0001+0002; test:schema ALL PASSED; test:unit 341 pass; test:integration 75 pass; test:concurrency 9 pass; typecheck, typecheck:tests e check:domain-purity OK; `domain/`, `shared/` e testes do G2 intocados.
 - Commit: `test(g4): concorrência C4–C8` + `docs(g4): evidência do gate`
 - Pendências: revisão do arquiteto e merge na `main` por PR com merge commit.
+
+### 2026-11-28 14:45 BRT · Claude · G5 planejamento
+- Feito: conferido que o PR #4 (G4) está na `main` (merge `674d3bd`); branch `g5-auth` criada a partir dela; plano `docs/plans/2026-11-28-plano-g5.md` (passo 0 + G5.1–G5.3 em 6 commits, arquivos, testes, evidência, decisões D1–D12). ADR-006 conferida contra o README §2: sem contradição. Achados: `realm.json` hoje só tem o realm vazio; não há `redact` de `authorization` em `src/`; a ADR-006 (404) e a `spec/05` (ownership guard → 403) divergem em `GET /providers/:providerId/...` (D4); o profile `auth` do compose de testes quebraria o comando padrão a partir do G5 (D3).
+- Evidência: só documentação; nenhum código alterado.
+- Commit: `docs(g5): plano de implementação`
+- Pendências: aprovação do arquiteto (D1–D12) e texto do `handoff.md`.
 
