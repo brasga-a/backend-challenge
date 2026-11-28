@@ -76,7 +76,7 @@ Plano detalhado (arquivos, ordem, evidências): [`../plans/2026-11-28-plano-g1.m
 Pré-requisitos R03–R08 e R15 **decididos e documentados** no F1 (ADR-001/002/004/007, nova ADR-010, design/01, spec/02/03, design/04). Inclui criar a **migration 0002** (`result_balance_currency`, `ck_tx_reversal_resolved`) no passo 1.
 
 0. [x] Migration 0002 conforme `spec/02-database.md` (+ casos em `schema-check.sql`). → `test:schema` verde, `down`/`up`
-1. [ ] EntitySchemas sobre tipos de linha + mappers `rehydrate`/`Money.fromStored` (Wallet, LedgerEntry, WagerTransaction, Inbox, Outbox). → teste de ida e volta com `"9999999999999999.99"`
+1. [x] EntitySchemas sobre tipos de linha + mappers `rehydrate`/`Money.fromStored` (Wallet, LedgerEntry, WagerTransaction, Inbox, Outbox). → teste de ida e volta com `"9999999999999999.99"`
 2. [ ] Repositórios com `em.fork()` por operação; `SELECT … FOR UPDATE` da wallet (ADR-001).
 3. [ ] `CreateWalletUseCase` + consultas (wallet, transação, ledger com cursor).
 4. [ ] `ProcessWagerTransactionUseCase` conforme `design/01-use-cases.md`, usando `settleWager()`; idempotência em 2 camadas (ADR-004), retry único após violação de unique em novo fork.
