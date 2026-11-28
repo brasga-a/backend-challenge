@@ -2,12 +2,14 @@ import { HttpException, HttpStatus } from '@nestjs/common';
 import {
   ApplicationError,
   DatabaseError,
+  ForbiddenError,
   IdempotencyConflictError,
   InvariantViolationError,
   LockTimeoutError,
   NotFoundError,
   RequestValidationError,
   TransientError,
+  UnauthenticatedError,
   WalletAlreadyExistsError,
   WalletNotFoundError,
 } from '../application/errors';
@@ -30,6 +32,8 @@ const transient = (code: string, message: string): MappedError => ({ status: 503
 
 /** Tabela de status de spec/03 e ADR-010 §2: o status decide se pode reenviar; o code diz por quê. */
 export function mapError(error: unknown): MappedError {
+  if (error instanceof UnauthenticatedError) return { status: 401, code: error.code, message: error.message, retryable: false };
+  if (error instanceof ForbiddenError) return { status: 403, code: error.code, message: error.message, retryable: false };
   if (error instanceof RequestValidationError) return { status: 400, code: error.code, message: error.message, retryable: false };
   if (error instanceof InvalidMoneyError) return { status: 400, code: error.code, message: error.message, retryable: false };
   if (error instanceof InvalidWagerTransactionError) {

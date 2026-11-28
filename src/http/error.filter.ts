@@ -27,6 +27,8 @@ export class HttpErrorFilter implements ExceptionFilter {
       this.logger.warn(`${mapped.code}: ${error instanceof Error ? error.message : String(error)}`);
     }
     if (mapped.status === 503) res.setHeader('Retry-After', '1');
+    // RFC 6750 (plano do G5, D1)
+    if (mapped.status === 401) res.setHeader('WWW-Authenticate', 'Bearer realm="wagering"');
     res.status(mapped.status).json(envelope(mapped, correlationIdOf(req)));
   }
 }

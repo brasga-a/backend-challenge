@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { type RunningApp, startApp } from '../support/app';
 import { assertLedgerConsistent } from '../support/assert-ledger-consistent';
+import { authHeaders } from '../support/auth';
 import { newDbConnection, newId, testDb } from '../support/db';
 
 // G3.8: a API de verdade (Bun.spawn da app), contra o PostgreSQL do compose de testes.
@@ -22,7 +23,8 @@ interface Json {
 async function call(base: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: { 'content-type': 'application/json', ...headers },
+    // G5: token real do Keycloak (provider do corpo no POST de aposta, operator no resto)
+    headers: { 'content-type': 'application/json', ...(await authHeaders(method, path, body)), ...headers },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
   const text = await res.text();

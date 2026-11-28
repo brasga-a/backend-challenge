@@ -1,8 +1,10 @@
 import { Controller, Get, Inject, ServiceUnavailableException } from '@nestjs/common';
+import { Public } from '../../auth/http/auth.decorators';
 import { HealthService, type ReadinessReport } from './health.service';
 
-/** Rotas abertas (spec/03). No G5 recebem `@Public()` (spec/05). */
+/** Rotas abertas, sem token (README §2, spec/05). */
 @Controller('health')
+@Public()
 export class HealthController {
   constructor(@Inject(HealthService) private readonly health: HealthService) {}
 
