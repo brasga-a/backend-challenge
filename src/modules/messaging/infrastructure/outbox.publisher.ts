@@ -11,9 +11,10 @@ interface OutboxDbRow {
   aggregate_id: string;
   event_type: string;
   payload: Record<string, unknown> | string;
-  occurred_at: Date;
+  // `em.execute` devolve timestamptz como string (o MikroORM desliga o parser de datas do driver)
+  occurred_at: Date | string;
   attempts: number;
-  next_attempt_at: Date;
+  next_attempt_at: Date | string;
   last_error: string | null;
 }
 
@@ -44,9 +45,9 @@ export class MikroOrmOutboxStore implements OutboxStore {
           aggregateId: row.aggregate_id,
           eventType: row.event_type,
           payload: typeof row.payload === 'string' ? (JSON.parse(row.payload) as Record<string, unknown>) : row.payload,
-          occurredAt: row.occurred_at,
+          occurredAt: new Date(row.occurred_at),
           attempts: row.attempts,
-          nextAttemptAt: row.next_attempt_at,
+          nextAttemptAt: new Date(row.next_attempt_at),
           lastError: row.last_error ?? undefined,
         }),
       );

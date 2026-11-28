@@ -81,7 +81,7 @@ export class MikroOrmWagerTransactionRepository implements WagerTransactionRepos
   }
 
   async claimDuePending(limit: number, leaseMs: number): Promise<PendingClaim[]> {
-    const rows = await this.em.execute<{ id: string; wallet_id: string; next_attempt_at: Date }[]>(
+    const rows = await this.em.execute<{ id: string; wallet_id: string; next_attempt_at: Date | string }[]>(
       `with due as (
          select id from wager_transactions
           where status = 'PENDING_REFERENCE' and next_attempt_at <= now()

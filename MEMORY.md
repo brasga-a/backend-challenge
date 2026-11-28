@@ -19,6 +19,8 @@
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
 ## Aprendizados e armadilhas
+- `em.execute` (SQL cru do MikroORM) devolve `timestamptz` como **string**, não `Date`: converta com `new Date(...)` (o publisher quebrou com `occurredAt.getTime is not a function`).
+- Abertura de wallet gera `WagerTransactionProcessed` com `aggregateId` = id da tx OPENING (não a wallet) + `WalletBalanceChanged` com a wallet.
 - Teste de reentrega pela fila: o FIFO descarta o mesmo `MessageDeduplicationId` por 5 min; reenvie com `dedupId` diferente (`sendWagerMessage(..., { dedupId })`) para simular a reentrega tardia do mesmo `messageId`.
 - `bun run test:integration` não passa `--timeout`: testes de mensageria que esperam visibilidade/redrive declaram o timeout no próprio `test(...)`.
 - Pool de 10 com `acquireTimeoutMillis` 1500: 200 requests simultâneos podem dar 503 TRANSIENT por espera de conexão; testes de concorrência reenviam com a mesma key (contrato ADR-010).
@@ -148,4 +150,10 @@
 - Evidência: `test/integration/shutdown.test.ts` → 2 pass.
 - Commit: `test(g4): shutdown gracioso`
 - Pendências: passos 4–8.
+
+### 2026-11-28 12:45 BRT · Claude · G4 passos 4–5 (G4.4 + G4.5)
+- Feito: correção do publisher (timestamps do `em.execute` chegam como string); testes do `OutboxPublisher` (unit com fake store/SQS: sucesso parcial, exceção ambígua, lote de 10, backoff até 5 min; integração: envelope v1 de spec/04 na fila, `MessageGroupId`/dedup/atributo, `published_at` só do confirmado, fila de eventos apagada → `attempts` e `last_error`) e do `PendingReferenceWorker` (REFUND antes da BET aplicado e replay 200; reagendamento sem evento novo; TTL curto → `REFERENCE_NOT_FOUND` + `Rejected`; lease vencido → `LEASE_LOST` e um único processamento; irmãs: a mais antiga vence mesmo com a nova pega primeiro).
+- Evidência: `test/unit/outbox-publisher.test.ts` 6 pass; `outbox-publisher.test.ts` 2 pass; `pending-worker.test.ts` 3 pass; `pending-lease.test.ts` 2 pass.
+- Commit: `feat(g4): outbox publisher e worker de pendências`
+- Pendências: passos 6–8.
 
