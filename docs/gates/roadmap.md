@@ -55,7 +55,7 @@ Fora da revisão:
 - [x] F3.1–F3.5 do plano
 - [ ] F3.6 (README do projeto, no G7)
 
-## G1 — Infra e esqueleto 🔨
+## G1 — Infra e esqueleto ✅ (aguarda revisão do arquiteto)
 Pré-requisitos: ~~R01~~ e ~~R02~~ resolvidos no `handoff.md` em 2026-11-28 (F0 do plano de correção).
 Plano detalhado (arquivos, ordem, evidências): [`../plans/2026-11-28-plano-g1.md`](../plans/2026-11-28-plano-g1.md) — aprovado (E1–E7) em 2026-11-28 06:47 BRT.
 
@@ -67,7 +67,7 @@ Plano detalhado (arquivos, ordem, evidências): [`../plans/2026-11-28-plano-g1.m
 6. [x] `HealthModule`: `/health/live` 200; `/health/ready` 200 com PG+SQS, 503 sem PG **ou** sem SQS (spec/03).
 7. [x] MikroORM config + `Migration0001Initial` executando `migrations/sql/0001_initial.{up,down}.sql` (**não reescrever o SQL**). Scripts `migration:up` / `migration:down`.
 8. [x] `test:schema` **só** contra o compose de testes (`wagering_test`:55432); aborta se `DATABASE_URL` apontar para outro banco; `psql` via `docker compose -f docker-compose.test.yml exec postgres`; env por `bun --env-file=.env.test` (fish/bash).
-9. [ ] **Evidência G1** (igual ao critério do `handoff.md`): compose de testes `up -d --wait` → `migration:up` → `test:schema` verde → `migration:down` (até zero) → `migration:up`; compose de dev `up -d --wait` → `/health/live` 200 → `/health/ready` 200 → parar PG → 503 → subir → 200; idem LocalStack.
+9. [x] **Evidência G1** (igual ao critério do `handoff.md`): compose de testes `up -d --wait` → `migration:up` → `test:schema` verde → `migration:down` (até zero) → `migration:up`; compose de dev `up -d --wait` → `/health/live` 200 → `/health/ready` 200 → parar PG → 503 → subir → 200; idem LocalStack.
 
 ## G2 — Domínio ✅
 - [x] 153 testes unitários, `check:domain-purity`, `tsc` estrito (fechado; `src/**/domain/**`, `src/shared/**`, `test/unit/**` congelados)

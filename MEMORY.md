@@ -7,14 +7,15 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 06:25 BRT · por: Claude
-- **Branch:** `docs/architecture`
-- **Gate autorizado:** G1 (infra + esqueleto) — ver `docs/gates/handoff.md` (já alinhado à ADR-008)
-- **Último commit verde de código:** `1e51a13` (G2 domínio: 153 testes unitários, domain-purity, tsc estrito)
-- **Último commit:** `docs: plano de correção F0–F3.5 …` (ver `git log -1`) — toda a documentação de 2026-11-28 commitada
-- **Próximo passo:** G1 passo 1 do `docs/gates/roadmap.md` (dependências)
-- **Plano de correção:** `docs/reviews/2026-11-28-plano-correcao-docs.md` — D1–D12 aprovadas; F0, F1, F2 e F3.1–F3.5 aplicados; resta F3.6 (README do projeto) no G7
-- **Lembretes para o código:** G3 começa pela migration 0002 (`spec/02`); ADRs 009/010/011 são novas e Accepted
+- **Atualizado em:** 2026-11-28 07:03 BRT · por: Claude
+- **Branch:** `g1-infra` (a partir de `docs/architecture`; commits locais, sem push)
+- **Gate:** G1 (infra + esqueleto) **implementado**; G1.1–G1.9 `[x]` no roadmap; aguarda revisão do arquiteto e atualização do `handoff.md`
+- **Último commit verde de código:** `docs(g1): evidência do gate` (ver `git log -1`); critério de saída A e B verdes, regressão G2 verde
+- **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
+- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
+- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
+- **Próximo passo:** aguardar handoff do G3 (começa pela migration 0002, `spec/02`); ADRs 009/010/011 Accepted
+- **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum
 
 ## Aprendizados e armadilhas
@@ -127,3 +128,13 @@
 - Evidência: `docker compose config --quiet` OK · `env APP_PORTS=3100-3102 docker compose up -d --wait --scale app=3` → todos healthy em ~33 s, `migrate` Exited (0) com "Applied Migration0001Initial" · `/health/ready` em 3100, 3101, 3102 → 200.
 - Commit: `feat(g1): compose de dev com app escalável`
 - Pendências: passo 8 (evidência completa).
+
+### 2026-11-28 07:03 BRT · Claude · G1 passo 9 (evidência completa do gate)
+- Feito: evidência do critério de saída rodada do zero (`down -v` nos dois compose); roadmap G1.9 `[x]`, cabeçalho do G1 ✅; status do plano G1 = aprovado/implementado.
+- Evidência parte A (compose de testes): `docker compose -f docker-compose.test.yml down -v` → `up -d --wait` → PG e LocalStack healthy (Keycloak ausente) · `bun run migration:up` → Migration0001Initial · `bun run test:schema` → exit 0, 22 `ok`, `SCHEMA CHECK: ALL PASSED` · `bun run migration:down` → executadas [] · `bun run migration:up` → executadas [Migration0001Initial].
+- Evidência parte B (compose de dev, `env APP_PORTS=3100-3102`): `docker compose down -v` → `up -d --wait --scale app=3` → 3 apps healthy em ~33 s, `migrate` Exited (0) · live 200 · ready 200 · `stop postgres` → 503 em 9 ms · `start` → 200 após 2 s · `stop localstack` → 503 em 7 ms · `start` → 200 após 11 s · 3100/3101/3102 ready 200. Sequência: `200 200 503 200 503 200`.
+- Regressão: `bun run typecheck` OK · `bun run test:unit` → 153 pass, 0 fail · `bun run check:domain-purity` → OK (17 files) · `git diff docs/architecture..HEAD -- 'src/**/domain/**' src/shared test/unit migrations/sql` vazio.
+- Correção: a entrada "07:03 · G1 passo 2" foi registrada ~2 min adiantada (real ~07:01).
+- Desvios do plano: `FAULT_INJECT` só com `NODE_ENV=test` (design/02; plano dizia "proibido em produção"); `APP_PORTS` no compose de dev; 503 via `ServiceUnavailableException` (sem `@types/express`); `connect: false` no ORM da app.
+- Commit: `docs(g1): evidência do gate`
+- Pendências: revisão do arquiteto; push/PR da `g1-infra` só com autorização; handoff do G3.
