@@ -1,4 +1,4 @@
-import { GetQueueUrlCommand, SQSClient } from '@aws-sdk/client-sqs';
+import { GetQueueAttributesCommand, GetQueueUrlCommand, SQSClient } from '@aws-sdk/client-sqs';
 import type { AppConfig } from '../../config/env.schema';
 
 /** Long poll do consumer (ADR-011). O `requestTimeout` do cliente precisa ficar acima disto. */
@@ -38,4 +38,14 @@ export async function resolveQueueUrl(client: SQSClient, queueName: string): Pro
   } catch (error) {
     throw new Error(`fila SQS ${queueName} inacessível: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
+}
+
+/** `VisibilityTimeout` da fila (ADR-011: 30 s). Sem o atributo, usa o padrão do SQS. */
+export async function resolveVisibilityTimeout(client: SQSClient, queueUrl: string): Promise<number> {
+  const { Attributes } = await client.send(
+    new GetQueueAttributesCommand({ QueueUrl: queueUrl, AttributeNames: ['VisibilityTimeout'] }),
+  );
+  const raw = Attributes?.VisibilityTimeout;
+  const seconds = raw === undefined ? Number.NaN : Number.parseInt(raw, 10);
+  return Number.isInteger(seconds) && seconds > 0 ? seconds : 30;
 }
