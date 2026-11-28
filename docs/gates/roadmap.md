@@ -53,7 +53,7 @@ Fora da revisão:
 - [x] F1 do plano (antes do G3)
 - [x] F2 do plano (antes do G4)
 - [x] F3.1–F3.5 do plano
-- [ ] F3.6 (README do projeto, no G7)
+- [x] F3.6 (README do projeto, no G7)
 
 ## G1 — Infra e esqueleto ✅ (aguarda revisão do arquiteto)
 Pré-requisitos: ~~R01~~ e ~~R02~~ resolvidos no `handoff.md` em 2026-11-28 (F0 do plano de correção).
@@ -113,7 +113,7 @@ Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transa
 
 ## G7 — Entrega
 1. [x] `bun run test:load` + `test/load/REPORT.md` (cortável).
-2. [ ] README do projeto: setup, comandos, credenciais de dev, 3 instâncias (mantendo o enunciado identificável — R16).
-3. [ ] ARCHITECTURE atualizado com mudanças e limitações reais; R17 editorial.
+2. [x] README do projeto: setup, comandos, credenciais de dev, 3 instâncias (mantendo o enunciado identificável — R16).
+3. [x] ARCHITECTURE atualizado com mudanças e limitações reais; R17 editorial.
 4. [ ] `validation-checklist.md` sem BLOCKER/MAJOR; coluna "Implementado" preenchida.
 5. [ ] **Evidência G7:** `docker compose -f docker-compose.test.yml down -v && docker compose -f docker-compose.test.yml up -d --wait && bun run migration:up && bun run test` verde do zero (`bun run test`, não `bun test` puro: plano do G7 D13); `bun run smoke` com 3 réplicas.
