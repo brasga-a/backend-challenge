@@ -1,14 +1,14 @@
 // Roda test/schema/schema-check.sql SÓ no banco do compose de testes (ADR-008 R2).
 // psql dentro do container (sem psql no host). Env por `bun --env-file=.env.test`.
-export {};
-const TEST_DATABASE = ':55432/wagering_test';
+import { assertTestDatabaseUrl, TestEnvGuardError } from './lib/test-env-guard';
+
 const SUCCESS_MARK = 'SCHEMA CHECK: ALL PASSED';
 
-const databaseUrl = process.env['DATABASE_URL'] ?? '';
-if (!databaseUrl.includes(TEST_DATABASE)) {
-  console.error(
-    `test:schema: DATABASE_URL precisa apontar para o compose de testes (${TEST_DATABASE}); abortado sem executar SQL`,
-  );
+try {
+  assertTestDatabaseUrl(process.env['DATABASE_URL']);
+} catch (error) {
+  if (!(error instanceof TestEnvGuardError)) throw error;
+  console.error(`test:schema: ${error.message} sem executar SQL`);
   process.exit(1);
 }
 

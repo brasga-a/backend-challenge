@@ -4,8 +4,8 @@ import { GetQueueAttributesCommand, GetQueueUrlCommand, SQSClient } from '@aws-s
 import { APP_CONFIG } from '../../../config/config.module';
 import type { AppConfig } from '../../../config/env.schema';
 
-/** Cada checagem tem timeout próprio: o /ready responde 503 rápido em vez de pendurar. */
-const CHECK_TIMEOUT_MS = 1_500;
+/** Cada checagem tem timeout próprio (1 s, design/03): o /ready responde 503 rápido em vez de pendurar. */
+const CHECK_TIMEOUT_MS = 1_000;
 
 export type DependencyStatus = 'up' | 'down';
 

@@ -7,14 +7,14 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 10:25 BRT · por: Claude
+- **Atualizado em:** 2026-11-28 10:40 BRT · por: Claude
 - **Branch:** `g3-persistence` (de `docs/architecture` + `merge --no-ff origin/main`; commits locais, sem push)
 - **Gate:** G0, G1 e G2 fechados. **G3 autorizado** no `handoff.md` (2026-11-28 10:21 BRT), plano em `docs/plans/2026-11-28-plano-g3.md` (D1–D8 aprovadas)
 - **Último commit verde:** `test(g2): fortalece testes unitários (mutation testing)` (ver `git log -1`); `bun run test:unit` 210 pass; matriz de mutações 66/69 (3 equivalentes)
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** G3 passo 0 do plano (guarda única em `scripts/lib/test-env-guard.ts` + timeout de 1 s no health), depois a migration 0002
+- **Próximo passo:** G3 passo 1 do plano (migration 0002, `spec/02`); passo 0 (guarda única + timeout de 1 s) concluído
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: testes unitários rodam numa cópia na nuvem e o push sai por bundle
 
@@ -34,6 +34,8 @@
 - Wallet aberta com saldo 0 começa em `version 1` sem lançamento; 1º lançamento é v2 — R15.
 - Nunca marque passos do roadmap com substituição global (`5. [ ]` → `5. [x]` marcou G3.5/G4.5/G7.5 sem implementação no `1a02a8b`); edite a linha exata.
 - `tsconfig.json` não inclui `test/`: o `typecheck` não checa testes. Para checar, use um tsconfig temporário que estenda o principal com `test/unit` e `test/support`.
+- `bun --env-file` **não** sobrescreve variáveis já definidas no shell (`env NODE_ENV=development bun --env-file=.env.test …` imprime `development`; conferido no Bun 1.4.4). Por isso a guarda do `down` não depende de `NODE_ENV`.
+- O container da nuvem do Claude Code tem `dockerd`: `dockerd &` + `docker compose -f docker-compose.test.yml up -d --wait` roda a suíte de integração lá quando a VM do dispositivo não tem Bun.
 
 ## Log
 <!-- Só acrescente no FIM. Nunca edite ou apague entradas antigas. Formato fixo abaixo.
@@ -158,3 +160,9 @@
 - Evidência: só documentação.
 - Commit: `docs(g3): plano aprovado e handoff do G3`
 - Pendências: G3 passo 0.
+
+### 2026-11-28 10:40 BRT · Claude · G3 passo 0 (preparação: revisão do G1 P5/B1/S5)
+- Feito: guarda única `scripts/lib/test-env-guard.ts` (URL completa do banco de testes, endpoint SQS 14566, recusa de `MIKRO_ORM_*`, `current_database()`); `migrate.ts` usa a guarda no `down` qualquer que seja o `NODE_ENV` e confere o banco efetivo antes do `migrator.down`; `test-schema.ts` usa a guarda; timeout do `/health/ready` 1500 → 1000 ms. Testes novos: `test/unit/test-env-guard.test.ts` (T1), `test/unit/migrate-guard.test.ts` (T2), `test/integration/migrate-effective-db.test.ts` (T3).
+- Evidência: `bun run test:unit` → 233 pass; `bun test test/integration` → 2 pass; com o `migrate.ts` antigo, 2 dos 3 testes do T2 falham; `migration:down` → `up` → `test:schema` verde; `test:schema` com `…/wagering_test_prod` → recusa, exit 1; `typecheck`, `tsc` incluindo testes e `check:domain-purity` OK. Rodado no container da nuvem com o compose de testes.
+- Commit: `fix(g3): guarda única do banco de testes e timeout do health`
+- Pendências: passo 1 (migration 0002). Passo 0 não tem linha própria no roadmap.
