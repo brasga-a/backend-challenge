@@ -95,7 +95,7 @@ Pré-requisitos R09–R13 **decididos e documentados** no F2: ADR-004 (inbox), A
 4. [x] `OutboxPublisher` com `FOR UPDATE SKIP LOCKED` (ADR-005); `published_at` só por evento confirmado.
 5. [x] `PendingReferenceWorker` com backoff, limite, TTL e evento.
 6. [x] Fault injection (`FAULT_INJECT=crash_after_commit_before_ack` etc.).
-7. [ ] Integração: redelivery, retry/DLQ, publishers concorrentes, restart.
+7. [x] Integração: redelivery, retry/DLQ, publishers concorrentes, restart.
 8. [ ] **Evidência G4:** C4–C8 verdes + `assertLedgerConsistent`.
 
 ## G5 — Auth (cortável)

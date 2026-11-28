@@ -163,3 +163,9 @@
 - Commit: `test(g4): fault injection de crash`
 - Pendências: passos 7–8 (o `crash_after_commit_before_ack` é provado no C5).
 
+### 2026-11-28 13:00 BRT · Claude · G4 passo 7 (G4.7)
+- Feito: `test/integration/messaging-flows.test.ts`: redelivery concorrente em 2 instâncias (1 aplicada + 1 replay), retry → sucesso no 3º recebimento, 2 publishers sem `eventId` em comum, restart com fila e outbox pendentes, reversão paralela REFUND (HTTP) ∥ ROLLBACK (fila) com e sem a BET já gravada (INV-F09: 1 PROCESSED + 1 ALREADY_REVERSED, 1 crédito).
+- Evidência: `bun run test:integration` → 75 pass, 0 fail (19 arquivos, 136 s).
+- Commit: `test(g4): integração de mensageria`
+- Pendências: passo 8 (C4–C8 e evidência).
+
