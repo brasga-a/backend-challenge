@@ -398,3 +398,26 @@ describe('Matriz de kinds referenciáveis (README §7 regra 3)', () => {
     }
   }
 });
+
+describe('teto do saldo (G8, D3; revisão A B1)', () => {
+  test('WIN que passaria de numeric(20,2) → REJECTED BALANCE_LIMIT_EXCEEDED, saldo intacto', () => {
+    const w = openWallet('0.00');
+    const max = '9999999999999999.99';
+    for (let i = 0; i < 100; i++) {
+      const win = makeTx({ kind: K.Win, amount: max, externalTransactionId: `win-${i}` });
+      settle(win, w);
+      expect(win.status).toBe(S.Processed);
+    }
+    expect(w.balance.toString()).toBe('999999999999999999.00');
+    const ok = makeTx({ kind: K.Win, amount: '0.99', externalTransactionId: 'win-ok' });
+    settle(ok, w);
+    expect(ok.status).toBe(S.Processed);
+    expect(w.balance.toString()).toBe('999999999999999999.99');
+    const over = makeTx({ kind: K.Win, amount: '0.01', externalTransactionId: 'win-over' });
+    const o = settle(over, w);
+    expect(over.status).toBe(S.Rejected);
+    expect(over.failureCode).toBe(F.BalanceLimitExceeded);
+    expect(o.ledgerEntry).toBeUndefined();
+    expect(w.balance.toString()).toBe('999999999999999999.99');
+  });
+});

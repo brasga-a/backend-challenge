@@ -58,6 +58,9 @@ export function decide(input: PolicyInput): Decision {
   if (direction === LedgerDirection.Debit && !wallet.canDebit(tx.money)) {
     return reject(tx.isReversal() ? FailureCode.ReversalInsufficientFunds : FailureCode.InsufficientFunds);
   }
+  if (direction === LedgerDirection.Credit && !wallet.canCredit(tx.money)) {
+    return reject(FailureCode.BalanceLimitExceeded);
+  }
   return { type: 'APPLY', direction, referenceTransactionId: reference?.id };
 }
 

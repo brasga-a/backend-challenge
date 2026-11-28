@@ -21,7 +21,8 @@ Até aqui isso vivia só em ARCHITECTURE §7, §8.1 e §12; ADR-004 fixa a regra
 | `REVERSAL_INSUFFICIENT_FUNDS` | tx `REJECTED` | negócio | escalar para operação |
 | `CURRENCY_MISMATCH`, `PLAYER_WALLET_MISMATCH` | tx `REJECTED` | negócio | corrigir payload |
 | `WALLET_NOT_FOUND` | request (não persiste, não reserva a key) | negócio | corrigir payload ou criar a wallet |
-| `REFERENCE_NOT_FOUND` (após TTL), `REFERENCE_MISMATCH`, `REFERENCE_KIND_NOT_ALLOWED`, `REFERENCE_NOT_PROCESSED`, `AMOUNT_MISMATCH`, `ALREADY_REVERSED` | tx `REJECTED` | negócio (referência) | desistir ou corrigir |
+| `REFERENCE_NOT_FOUND` (após TTL), `REFERENCE_MISMATCH`, `REFERENCE_KIND_NOT_ALLOWED`, `REFERENCE_NOT_PROCESSED`, `AMOUNT_MISMATCH`, `ALREADY_REVERSED`, `REFERENCE_ALREADY_SETTLED` (ADR-014) | tx `REJECTED` | negócio (referência) | desistir ou corrigir |
+| `BALANCE_LIMIT_EXCEEDED` (G8) | tx `REJECTED` | limite do sistema: o crédito passaria do teto de `numeric(20,2)` | escalar para operação |
 | `TRANSIENT_UNAVAILABLE`, `LOCK_TIMEOUT` | request | infra transitória | reenviar com backoff |
 | `INTERNAL_INVARIANT_VIOLATION` | tx `FAILED` | infra permanente | escalar |
 
@@ -49,7 +50,9 @@ Código novo só entra com atualização desta tabela.
 Moeda do `balance`: persistida em `result_balance_currency` (migration 0002), para que o replay de `CURRENCY_MISMATCH` saia na moeda da wallet, não na da operação.
 
 ### 3. `FAILED`
-- Usado só para `INTERNAL_INVARIANT_VIOLATION`: CHECK/trigger violado (`23514`, `P0001`), `23505` fora das constraints tratadas (ADR-004, ADR-007), `affectedRows ≠ 1` no `UPDATE … WHERE version`, inbox com hash igual sem tx.
+- Usado só para `INTERNAL_INVARIANT_VIOLATION`: CHECK/trigger violado (`23514`, `P0001`), `23505` fora das constraints tratadas (ADR-004, ADR-007, ADR-014), `affectedRows ≠ 1` no `UPDATE … WHERE version`, inbox com hash igual sem tx.
+- **Classificação pelo SQLSTATE (G8; revisões B G1/B2 e conformidade D-01):** `code` do driver só é SQLSTATE se casar com `^[0-9A-Z]{5}$`; errno de socket (`ECONNRESET`, `EPIPE`, `ETIMEDOUT`…) é queda de conexão → transitório. São `INVARIANT` só as classes determinísticas, que repetir nunca resolve: `22` (dado), `23` (integridade, fora das constraints tratadas), `42` (sintaxe/privilégio), `P0` (raise) e `XX` (interno). Todo o resto (`08`, `25`, `40` deadlock/serialização, `53`, `55`, `57`, `58`, código desconhecido, sem código) → transitório (503 / retry). Implementa o R1.
+- O corpo do 503 traz mensagem fixa por código; a mensagem do driver (que pode ter SQL e valores) fica só no log.
 - A transação financeira sofre rollback; o use case grava, numa **transação nova**, a `WagerTransaction` em `FAILED` com o mesmo `idempotency_key`/`external_transaction_id`/`payload_hash`, sem ledger, sem mudança de saldo e sem evento. Log `error` + métrica `wager_transactions_total{status="FAILED"}`.
 - Se essa gravação também falhar, responde 500 e loga; o reenvio cai no fluxo normal.
 - Reenvio de uma tx `FAILED` → replay com o mesmo 500 (terminal). No SQS, `FAILED` é erro permanente (DLQ).
@@ -63,7 +66,7 @@ Moeda do `balance`: persistida em `result_balance_currency` (migration 0002), pa
 O provedor decide pelo status: 4xx não reenvia (exceto corrigir payload), 503 reenvia, 202 espera. O replay de `PENDING_REFERENCE` muda de 202 para 200/422 quando o worker resolve.
 
 ## Risk
-**R1. FAILED gravado por engano esconde um bug transitório.** *Nível: baixo.* Um erro de infra classificado como invariante vira terminal. *Suggest*: classificar só pelos SQLSTATE/constraints listados; qualquer outro erro é transitório (503).
+**R1. FAILED gravado por engano esconde um bug transitório.** *Nível: baixo.* *(Implementado no G8, §3.)* Um erro de infra classificado como invariante vira terminal. *Suggest*: classificar só pelos SQLSTATE/constraints listados; qualquer outro erro é transitório (503).
 
 ## Revisit conditions
 Provedores pedirem códigos por subtipo, ou um novo estado terminal.

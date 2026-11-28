@@ -14,6 +14,10 @@ export enum FailureCode {
   ReferenceNotProcessed = 'REFERENCE_NOT_PROCESSED',
   AmountMismatch = 'AMOUNT_MISMATCH',
   AlreadyReversed = 'ALREADY_REVERSED',
+  /** WIN/LOSS sobre BET que já tem resultado (ADR-014). */
+  ReferenceAlreadySettled = 'REFERENCE_ALREADY_SETTLED',
+  /** Crédito que passaria do teto de `numeric(20,2)` (plano do G8, D3). */
+  BalanceLimitExceeded = 'BALANCE_LIMIT_EXCEEDED',
 
   // ── falha permanente de infraestrutura (status FAILED)
   InternalInvariantViolation = 'INTERNAL_INVARIANT_VIOLATION',

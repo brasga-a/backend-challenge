@@ -11,6 +11,10 @@ Toda operação financeira executa, dentro de `em.transactional()`, `SELECT … 
 
 Não há fast path de replay sem lock (R4 a): fica como evolução, a reavaliar com os números do `test:load`.
 
+**Partição de rede (G8, R1 promovido; revisão B, G2).** `lock_timeout` e `statement_timeout` são do servidor e não disparam se os bytes param de chegar. Por isso a transação financeira também faz `SET LOCAL idle_in_transaction_session_timeout = '3s'` (o servidor encerra a sessão e solta o `FOR UPDATE`), e o driver tem `query_timeout = 12 s` (acima do `statement_timeout` de 10 s da outbox) e `keepAlive`. Quando o cliente desiste por `Query read timeout`, o socket é destruído para o pool não reaproveitar a conexão presa (`src/database/pg-connection-guard.ts`). O chamador recebe erro transitório (503 / retry).
+
+**Portão por wallet (G8, R4 b parcial; revisão B, M1).** Antes de pegar conexão do pool, a transação financeira passa por um portão em memória por `walletId` (1 por wallet por instância): as demais esperam fora do pool, até o mesmo prazo do `lock_timeout`, e então recebem `LOCK_TIMEOUT`. O portão não é garantia de correção (o `FOR UPDATE` continua sendo); só impede que uma wallet disputada esgote o pool e derrube as outras. O `/health/ready` usa conexão própria, fora do pool.
+
 ## Alternatives considered
 - **Optimistic (`version`) com retry limitado** — conflito constante em hot wallet e em 50 duplicatas paralelas; retry esgotado vira erro para o provedor.
 - **UPDATE atômico condicional** (`balance = balance - x WHERE balance >= x`) — ótimo throughput, mas o ledger precisa de `balance_before` e a idempotência precisa ser checada sob a mesma exclusão; acaba exigindo lock de qualquer forma.
@@ -24,7 +28,7 @@ Não há fast path de replay sem lock (R4 a): fica como evolução, a reavaliar 
 
 ## Risk
 
-**R1. Transação "idle in transaction" segura o lock indefinidamente.** *Nível: Moderado.* `lock_timeout` e `statement_timeout` valem por statement. Se o processo travar entre dois statements com a transação aberta (event loop bloqueado, GC, `await` lento), o lock da wallet fica preso e nenhum dos dois timeouts dispara.
+**R1. Transação "idle in transaction" segura o lock indefinidamente.** *Nível: Moderado.* *(Promovido à Decision no G8.)* `lock_timeout` e `statement_timeout` valem por statement. Se o processo travar entre dois statements com a transação aberta (event loop bloqueado, GC, `await` lento), o lock da wallet fica preso e nenhum dos dois timeouts dispara.
 
 *Suggest*: adicionar `SET LOCAL idle_in_transaction_session_timeout = '3s'` junto aos outros timeouts (no PostgreSQL 17+, `transaction_timeout` limita a transação inteira). A transação abandonada sofre rollback e o chamador recebe erro transitório.
 

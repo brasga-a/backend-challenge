@@ -37,6 +37,9 @@ export type DebitResult =
  * correspondente — saldo e ledger nascem juntos (INV-F03).
  * `version` começa em 1 e só incrementa quando o saldo muda (INV-F14).
  */
+/** Maior saldo que cabe em `numeric(20,2)`. */
+export const MAX_BALANCE_AMOUNT = '999999999999999999.99';
+
 export class Wallet {
   private constructor(
     public readonly id: string,
@@ -104,6 +107,15 @@ export class Wallet {
   canDebit(money: Money): boolean {
     this.assertSameCurrency(money);
     return !this._balance.isLessThan(money);
+  }
+
+  /**
+   * O saldo é `numeric(20,2)`: o crédito que passaria de `999999999999999999.99` estouraria a coluna (22003).
+   * É limite do sistema, decidido no domínio antes do UPDATE (plano do G8, D3; ADR-003 R2).
+   */
+  canCredit(money: Money): boolean {
+    this.assertSameCurrency(money);
+    return !Money.fromStored(MAX_BALANCE_AMOUNT, this.currency).isLessThan(this._balance.add(money));
   }
 
   /** Debita se houver saldo; caso contrário devolve rejeição sem alterar estado. */
