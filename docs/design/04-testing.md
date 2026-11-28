@@ -10,7 +10,7 @@ Runner: `bun test`. **Nada de mock de PostgreSQL ou SQS** fora de `test/unit/` (
 | `bun run test:integration` | schema, repositórios, use cases, consumer, outbox, auth | `docker compose -f docker-compose.test.yml up -d --wait` |
 | `bun run test:concurrency` | C1–C8 | idem |
 | `bun run test:load` | carga | idem |
-| `bun test` | unit + integration + concurrency | idem |
+| `bun run test` | unit + integration + concurrency (preload + `--timeout 60000`; `bun test` puro não sobe o env de teste) | idem |
 
 Isolamento: cada arquivo de teste cria wallets com `playerId` aleatório; filas com sufixo por execução (`wager-transactions-<runId>.fifo`) para não haver interferência; banco migrado uma vez por execução.
 
