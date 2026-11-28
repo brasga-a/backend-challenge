@@ -142,3 +142,9 @@
 - Evidência: `test/integration/metrics-messaging.test.ts` 7 pass; `c5-crash-before-ack` 1 pass; `bun run test:unit` 405 pass; typecheck e typecheck:tests OK.
 - Commit: `feat(g6): métricas de fila, outbox e pendências`
 - Pendências: passos 4–5.
+
+### 2026-11-28 16:40 BRT · Claude · G6 passo 4 (G6.3)
+- Feito: `POST /wallets/:walletId/reconciliation` (`operator`, 200 mesmo com divergência). `ReconciliationReader` (porta nova em `application/ports.ts`; **desvio do plano**: no lugar de `TransactionRunner.snapshot`, para não quebrar o runner falso de `process-wager.test.ts`) com `MikroOrmReconciliationReader` (`REPEATABLE READ READ ONLY`, `statement_timeout 5s`, uma consulta com `LAG`, soma sem cast + flag de faixa D14). `evaluateReconciliation` puro e `ReconcileWalletUseCase` (não escreve nada; divergência → `reconciliation_mismatch_total` + log `error` sem valores). Docs: `spec/03` (D13/D14), `design/03` (semântica das métricas D5–D10, `instanceId`), `ARCHITECTURE` §13 e §16 (D9, D11).
+- Evidência: `test/unit/reconcile-wallet.test.ts` 11 pass; `test/integration/reconciliation.test.ts` 5 pass (20 operações, wallet vazia, divergência forjada no saldo + restauração, cadeia quebrada em transação com rollback, 404/400/403/401); `bun run test:unit` 416 pass; typecheck e check:domain-purity OK.
+- Commit: `feat(g6): reconciliação de wallet`
+- Pendências: passo 5 (C1 com delta e evidência do zero).

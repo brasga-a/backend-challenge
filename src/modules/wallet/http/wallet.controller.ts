@@ -5,9 +5,10 @@ import type { HttpRequest } from '../../../http/http-types';
 import { moneySchema, parseOrThrow, parseUuidParam, toMoney } from '../../../http/validation';
 import { Roles } from '../../auth/http/auth.decorators';
 import { CreateWalletUseCase } from '../application/create-wallet.use-case';
+import { ReconcileWalletUseCase } from '../application/reconcile-wallet.use-case';
 import { parseLedgerLimit } from '../application/ledger-cursor';
 import { WalletQueries } from '../application/wallet-queries';
-import { toCreatedWalletDto, toLedgerEntryDto, toWalletDto } from './wallet.dto';
+import { toCreatedWalletDto, toLedgerEntryDto, toReconciliationDto, toWalletDto } from './wallet.dto';
 
 const createWalletBody = z.strictObject({ playerId: z.uuid(), initialBalance: moneySchema });
 const ledgerQuery = z.strictObject({ cursor: z.string().optional(), limit: z.string().optional() });
@@ -19,6 +20,7 @@ export class WalletController {
   constructor(
     @Inject(CreateWalletUseCase) private readonly createWallet: CreateWalletUseCase,
     @Inject(WalletQueries) private readonly queries: WalletQueries,
+    @Inject(ReconcileWalletUseCase) private readonly reconcile: ReconcileWalletUseCase,
   ) {}
 
   @Post()
@@ -36,6 +38,13 @@ export class WalletController {
   @Get(':walletId')
   async get(@Param('walletId') walletId: string) {
     return toWalletDto(await this.queries.getWallet(parseUuidParam(walletId, 'walletId')));
+  }
+
+  /** README §9; spec/03: 200 mesmo com divergência (D13); corpo ignorado; não corrige nada. */
+  @Post(':walletId/reconciliation')
+  @HttpCode(200)
+  async reconciliation(@Param('walletId') walletId: string) {
+    return toReconciliationDto(await this.reconcile.execute(parseUuidParam(walletId, 'walletId')));
   }
 
   @Get(':walletId/ledger')

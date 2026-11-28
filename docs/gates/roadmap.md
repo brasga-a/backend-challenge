@@ -108,7 +108,7 @@ Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transa
 ## G6 — Observabilidade
 1. [x] Logs JSON pino com IDs de correlação e redação de dados sensíveis.
 2. [x] Métricas de `design/03-observability.md` em `/metrics`.
-3. [ ] Reconciliação sem correção silenciosa.
+3. [x] Reconciliação sem correção silenciosa.
 4. [ ] **Evidência G6:** delta de `idempotent_replays_total = 49` após C1 (R15); divergência forjada → `consistent:false` + métrica, depois restaurar fixture.
 
 ## G7 — Entrega

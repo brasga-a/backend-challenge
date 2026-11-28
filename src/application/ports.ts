@@ -70,6 +70,35 @@ export interface Repositories {
 }
 
 /**
+ * Retrato de uma wallet para a reconciliação (design/01 § ReconcileWalletUseCase), lido numa transação
+ * `REPEATABLE READ READ ONLY`. Valores como string (numeric → string → Money.fromStored, ADR-002 R6).
+ */
+export interface ReconciliationSnapshot {
+  walletId: string;
+  currency: string;
+  storedAmount: string;
+  walletVersion: number;
+  /** Σ CREDIT − Σ DEBIT com escala 2; só confiável quando `aggregateInRange`. */
+  calculatedAmount: string;
+  /** |Σ| cabe em numeric(20,2) (D14). */
+  aggregateInRange: boolean;
+  entryCount: number;
+  firstVersion: number | null;
+  firstKind: string | null;
+  firstBalanceBefore: string | null;
+  lastVersion: number | null;
+  /** Lançamentos cujo `balance_before` ≠ `balance_after` do anterior. */
+  chainBreaks: number;
+  /** Lançamentos cuja versão ≠ anterior + 1. */
+  versionGaps: number;
+}
+
+/** Leitura da reconciliação; não altera nada. `undefined` = wallet inexistente. */
+export interface ReconciliationReader {
+  snapshot(walletId: string): Promise<ReconciliationSnapshot | undefined>;
+}
+
+/**
  * Relógio monotônico para medir durações (plano do G6, D7): `Clock` é relógio de parede e pode andar para trás.
  * Fica em `application/` porque `shared/` não muda no G6.
  */
