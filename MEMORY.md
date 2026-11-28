@@ -129,3 +129,9 @@
 - Evidência: `bun run test:unit` → 395 pass; `test/integration/logging.test.ts` 4 pass (sem token, `Bearer` ou valores no stdout/stderr; `correlationId` do header e da fila); `bun run test:integration` → 125 pass; typecheck, typecheck:tests e check:domain-purity OK.
 - Commit: `feat(g6): logs pino com contexto e redação`
 - Pendências: passos 2–5.
+
+### 2026-11-28 16:10 BRT · Claude · G6 passo 2 (G6.2, parte 1)
+- Feito: `WagerMetrics` (`src/modules/observability/metrics/`) com `Registry` próprio e as 18 métricas de `design/03` (baldes do D12, sem `collectDefaultMetrics`); `GET /metrics` `@Public`; `MetricsModule` global. `LockObserver` + `LockTiming` na `application/ports.ts`: espera do `FOR UPDATE` e tempo segurado até o fim da transação nos dois use cases que travam a wallet (wallet inexistente não conta como lock); `lockTimeout` no 55P03. Observers ligados a métrica + log em `wagering/infrastructure/wager-observers.ts` (D5, D6, D8); `ResolvePendingReferenceUseCase` devolve `settled` (kind/status de irmãs + a própria) para `wager_transactions_total{source="worker"}`.
+- Evidência: `bun run test:unit` → 405 pass (novos: `wager-metrics` confere nomes/tipos/labels contra a tabela, `instrumented-wager-processor`, `lock-timing`); `test/integration/metrics-http.test.ts` 5 pass; process-wager, pending-*, consumer-* 29 pass; typecheck, typecheck:tests e check:domain-purity OK.
+- Commit: `feat(g6): métricas prometheus em /metrics`
+- Pendências: passos 3–5.

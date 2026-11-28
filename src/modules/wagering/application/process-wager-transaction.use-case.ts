@@ -6,7 +6,7 @@ import {
   WalletNotFoundError,
 } from '../../../application/errors';
 import { classifyPersistenceError } from '../../../application/persistence-error';
-import type { Repositories, TransactionRunner } from '../../../application/ports';
+import { type LockObserver, LockTiming, type MonotonicClock, PERFORMANCE_CLOCK, type Repositories, type TransactionRunner } from '../../../application/ports';
 import type { Money } from '../../../shared/money';
 import type { Clock, IdGenerator } from '../../../shared/ports';
 import { computeEnvelopeHash } from '../../messaging/application/envelope-hash';
@@ -43,7 +43,7 @@ export interface ProcessWagerCommand {
 }
 
 /** Observação opcional (log/métrica na borda); o use case não depende de logger. */
-export interface ProcessWagerObserver {
+export interface ProcessWagerObserver extends LockObserver {
   uniqueRetry?(constraint: string): void;
   reversalUniqueViolation?(): void;
   failed?(transactionId: string, cause: unknown): void;
@@ -78,6 +78,7 @@ export class ProcessWagerTransactionUseCase {
     private readonly clock: Clock,
     private readonly retryPolicy: ReferenceRetryPolicy = ReferenceRetryPolicy.DEFAULT,
     private readonly observer: ProcessWagerObserver = {},
+    private readonly monotonic: MonotonicClock = PERFORMANCE_CLOCK,
   ) {}
 
   async execute(cmd: ProcessWagerCommand): Promise<WagerResult> {
@@ -100,10 +101,13 @@ export class ProcessWagerTransactionUseCase {
     const { payloadHash } = hashes;
     // construída fora da transação: validação pura, sem I/O; id novo a cada tentativa
     const candidate = this.newTransaction(cmd, payloadHash);
+    const timing = new LockTiming(this.monotonic, this.observer);
     try {
-      const result = await this.runner.financial((repos) => this.process(repos, cmd, hashes, candidate));
+      const result = await this.runner.financial((repos) => this.process(repos, cmd, hashes, candidate, timing));
+      timing.released();
       return { type: 'DONE', result };
     } catch (error) {
+      timing.released();
       const action = classifyPersistenceError(error);
       switch (action.type) {
         case 'RETRY_ONCE':
@@ -113,6 +117,7 @@ export class ProcessWagerTransactionUseCase {
           this.observer.reversalUniqueViolation?.();
           return { type: 'RETRY', error };
         case 'LOCK_TIMEOUT':
+          this.observer.lockTimeout?.();
           throw error instanceof LockTimeoutError ? error : new LockTimeoutError(error);
         case 'TRANSIENT':
           throw error instanceof TransientError ? error : new TransientError('falha transitória do banco', error);
@@ -129,10 +134,11 @@ export class ProcessWagerTransactionUseCase {
     cmd: ProcessWagerCommand,
     hashes: Hashes,
     tx: WagerTransaction,
+    timing: LockTiming,
   ): Promise<WagerResult> {
     const { request } = cmd;
     const { payloadHash } = hashes;
-    const wallet = await repos.wallets.lockById(request.walletId);
+    const wallet = await timing.lock(() => repos.wallets.lockById(request.walletId));
     if (!wallet) throw new WalletNotFoundError(request.walletId);
 
     // 1b. inbox sob o lock da wallet (ADR-004 Decision 1; design/01 passo 2)

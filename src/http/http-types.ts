@@ -9,6 +9,7 @@ export interface HttpResponse {
   setHeader(name: string, value: string): void;
   status(code: number): HttpResponse;
   json(body: unknown): void;
+  send(body: string): void;
 }
 
 export function headerValue(req: HttpRequest, name: string): string | undefined {

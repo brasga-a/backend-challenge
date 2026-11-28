@@ -80,6 +80,43 @@ export interface MonotonicClock {
 
 export const PERFORMANCE_CLOCK: MonotonicClock = { nowSeconds: () => performance.now() / 1000 };
 
+/**
+ * Tempo do lock da wallet (ADR-001 R2; design/03): espera = duração do `SELECT … FOR UPDATE`; segurado = do
+ * lock até o fim da transação (commit ou rollback). `lockTimeout` = 55P03 (`wallet_lock_timeouts_total`).
+ */
+export interface LockObserver {
+  lockAcquired?(waitSeconds: number): void;
+  lockReleased?(holdSeconds: number): void;
+  lockTimeout?(): void;
+}
+
+/** Instantes de uma tentativa, preenchidos dentro da transação e lidos fora dela. */
+export class LockTiming {
+  private acquiredAt: number | undefined;
+
+  constructor(
+    private readonly clock: MonotonicClock,
+    private readonly observer: LockObserver,
+  ) {}
+
+  /** Mede o `lockById` e marca o instante do lock. Sem linha (`undefined`), não há lock: nada é medido. */
+  async lock<T>(acquire: () => Promise<T | undefined>): Promise<T | undefined> {
+    const start = this.clock.nowSeconds();
+    const result = await acquire();
+    if (result === undefined) return result;
+    this.acquiredAt = this.clock.nowSeconds();
+    this.observer.lockAcquired?.(this.acquiredAt - start);
+    return result;
+  }
+
+  /** Chamado depois do fim da transação; não faz nada se o lock não foi obtido. */
+  released(): void {
+    if (this.acquiredAt === undefined) return;
+    this.observer.lockReleased?.(this.clock.nowSeconds() - this.acquiredAt);
+    this.acquiredAt = undefined;
+  }
+}
+
 export interface TransactionRunner {
   /**
    * Transação financeira: `em.fork()` novo, READ COMMITTED, `SET LOCAL lock_timeout = '2s'` e

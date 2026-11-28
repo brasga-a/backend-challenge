@@ -1,18 +1,17 @@
 import { Module } from '@nestjs/common';
 import type { TransactionRunner } from '../../../application/ports';
-import { TRANSACTION_RUNNER } from '../../../database/database.module';
-import { CLOCK, ID_GENERATOR } from '../../../infrastructure/system.module';
-import type { Clock, IdGenerator } from '../../../shared/ports';
-import { ProcessWagerTransactionUseCase } from '../application/process-wager-transaction.use-case';
-import { TransactionQueries } from '../application/transaction-queries';
 import { APP_CONFIG } from '../../../config/config.module';
 import type { AppConfig } from '../../../config/env.schema';
 import { referenceRetryPolicyFrom } from '../../../config/retry-policy';
-import { ResolvePendingReferenceUseCase } from '../application/resolve-pending-reference.use-case';
-import { PendingReferenceWorker } from '../infrastructure/pending-reference.worker';
+import { TRANSACTION_RUNNER } from '../../../database/database.module';
+import { CLOCK, ID_GENERATOR } from '../../../infrastructure/system.module';
+import type { Clock, IdGenerator } from '../../../shared/ports';
+import { WagerMetrics } from '../../observability/metrics/wager-metrics';
 import { InstrumentedWagerProcessor } from '../application/instrumented-wager-processor';
-import { describeError, logEvent } from '../../../infrastructure/log';
-import { logWagerDecision, logWagerFailure } from '../infrastructure/wager-logging';
+import { ProcessWagerTransactionUseCase } from '../application/process-wager-transaction.use-case';
+import { ResolvePendingReferenceUseCase } from '../application/resolve-pending-reference.use-case';
+import { TransactionQueries } from '../application/transaction-queries';
+import { pendingObserver, processWagerObserver, wagerOutcomeObserver } from '../infrastructure/wager-observers';
 import { WageringController } from './wagering.controller';
 
 @Module({
@@ -20,30 +19,21 @@ import { WageringController } from './wagering.controller';
   providers: [
     {
       provide: ProcessWagerTransactionUseCase,
-      inject: [TRANSACTION_RUNNER, ID_GENERATOR, CLOCK, APP_CONFIG],
-      useFactory: (runner: TransactionRunner, ids: IdGenerator, clock: Clock, config: AppConfig) =>
-        new ProcessWagerTransactionUseCase(runner, ids, clock, referenceRetryPolicyFrom(config), {
-          uniqueRetry: (constraint) => logEvent('warn', 'wager.unique_retry', { constraint }),
-          reversalUniqueViolation: () => logEvent('warn', 'wager.unique_retry', { constraint: 'uq_tx_single_reversal' }),
-          failed: (transactionId, cause) =>
-            logEvent('error', 'wager.invariant_violation', { transactionId, error: describeError(cause) }),
-          failedWriteFailed: (cause) => logEvent('error', 'wager.failed_write_failed', { error: describeError(cause) }),
-          inboxDuplicate: (messageId) => logEvent('info', 'inbox.duplicate', { messageId }),
-        }),
+      inject: [TRANSACTION_RUNNER, ID_GENERATOR, CLOCK, APP_CONFIG, WagerMetrics],
+      useFactory: (runner: TransactionRunner, ids: IdGenerator, clock: Clock, config: AppConfig, metrics: WagerMetrics) =>
+        new ProcessWagerTransactionUseCase(runner, ids, clock, referenceRetryPolicyFrom(config), processWagerObserver(metrics)),
     },
     {
       provide: InstrumentedWagerProcessor,
-      inject: [ProcessWagerTransactionUseCase],
-      useFactory: (useCase: ProcessWagerTransactionUseCase) =>
-        new InstrumentedWagerProcessor(useCase, { decided: logWagerDecision, failed: logWagerFailure }),
+      inject: [ProcessWagerTransactionUseCase, WagerMetrics],
+      useFactory: (useCase: ProcessWagerTransactionUseCase, metrics: WagerMetrics) =>
+        new InstrumentedWagerProcessor(useCase, wagerOutcomeObserver(metrics)),
     },
     {
       provide: ResolvePendingReferenceUseCase,
-      inject: [TRANSACTION_RUNNER, ID_GENERATOR, CLOCK, APP_CONFIG],
-      useFactory: (runner: TransactionRunner, ids: IdGenerator, clock: Clock, config: AppConfig) =>
-        new ResolvePendingReferenceUseCase(runner, ids, clock, referenceRetryPolicyFrom(config), {
-          resolved: (r) => PendingReferenceWorker.log(r),
-        }),
+      inject: [TRANSACTION_RUNNER, ID_GENERATOR, CLOCK, APP_CONFIG, WagerMetrics],
+      useFactory: (runner: TransactionRunner, ids: IdGenerator, clock: Clock, config: AppConfig, metrics: WagerMetrics) =>
+        new ResolvePendingReferenceUseCase(runner, ids, clock, referenceRetryPolicyFrom(config), pendingObserver(metrics)),
     },
     {
       provide: TransactionQueries,
