@@ -7,7 +7,7 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 07:49 BRT · por: Codex
+- **Atualizado em:** 2026-11-28 07:53 BRT · por: Codex
 - **Branch:** `test/g1-infra`, experimento local a partir de `g1-infra` em `71eba63` (mesmo commit da referência local `origin/g1-infra`).
 - **Gate:** G1 (infra + esqueleto) **implementado**; G1.1–G1.9 `[x]` no roadmap; aguarda revisão do arquiteto e atualização do `handoff.md`
 - **Último commit verde do G1:** `71eba63` (`docs(g1): evidência do gate`); critério de saída A e B verdes, regressão G2 verde na base.
@@ -17,6 +17,7 @@
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
 - **Próximo passo:** aguardar handoff do G3 (começa pela migration 0002, `spec/02`); ADRs 009/010/011 Accepted
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
+- **Reviews:** os dois arquivos do G1/G2 foram versionados em `docs/architecture` no commit `712342c`. As referências de infraestrutura apontam para a entrega do G1 em `71eba63`.
 - **Bloqueios:** nenhum
 
 ## Aprendizados e armadilhas
@@ -123,3 +124,9 @@
 - Evidência: `bun run test:unit --reporter=dots` → 153 pass, 0 fail · `bun run typecheck` e `docker compose config --quiet` nas duas configurações → exit 0. Cenários de runtime documentados com base na evidência já registrada.
 - Commit: este commit (`docs(test): documenta testes fora do domínio`).
 - Pendências: automações e suítes complementares seguem seus escopos de gate.
+
+### 2026-11-28 07:53 BRT · Codex · G1/G2 (publicação dos reviews)
+- Feito: preparei `712342c` em `docs/architecture` com os dois reviews solicitados e os links de infraestrutura fixados na entrega do G1 em `71eba63`.
+- Evidência: `git diff --cached --check` → exit 0 · 167 links conferidos nos commits correspondentes · `bun run test:unit --reporter=dots` → 153 pass, 0 fail · `bun run check:domain-purity` → OK (17 arquivos).
+- Commit: este commit (`docs(review): registra revisão do G1 e ajusta referências`).
+- Pendências: revisão do arquiteto e handoff do G3.
