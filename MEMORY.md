@@ -32,6 +32,7 @@
 - Nesta máquina a porta 3000 do host está ocupada (`agentes-agentes-1` em 127.0.0.1:3000): o compose de dev aceita `env APP_PORTS=3100-3102 docker compose up …` (padrão `3000-3002`).
 - `design/01` passos 5–6: ledger precisa ser inserido **depois** da tx (FK imediata) — R06.
 - Wallet aberta com saldo 0 começa em `version 1` sem lançamento; 1º lançamento é v2 — R15.
+- Nunca marque passos do roadmap com substituição global (`5. [ ]` → `5. [x]` marcou G3.5/G4.5/G7.5 sem implementação no `1a02a8b`); edite a linha exata.
 
 ## Log
 <!-- Só acrescente no FIM. Nunca edite ou apague entradas antigas. Formato fixo abaixo.
@@ -138,3 +139,9 @@
 - Desvios do plano: `FAULT_INJECT` só com `NODE_ENV=test` (design/02; plano dizia "proibido em produção"); `APP_PORTS` no compose de dev; 503 via `ServiceUnavailableException` (sem `@types/express`); `connect: false` no ORM da app.
 - Commit: `docs(g1): evidência do gate`
 - Pendências: revisão do arquiteto; push/PR da `g1-infra` só com autorização; handoff do G3.
+
+### 2026-11-28 08:40 BRT · Claude · correção do roadmap (revisão G1 S2/P3)
+- Feito: G3.5, G4.5 e G7.5 voltaram para `[ ]` em `docs/gates/roadmap.md` (linhas 83, 96, 119). Tinham sido marcados por engano no `1a02a8b` por uma substituição global; nada deles foi implementado. Entradas antigas do Log não foram editadas.
+- Evidência: `grep -n '\[x\]' docs/gates/roadmap.md` → só G0, G1 e G2.
+- Commit: `docs(roadmap): desmarca G3.5, G4.5 e G7.5 marcados por engano`
+- Pendências: levar para a `main` (PR) e para a `g3-persistence` (merge); demais achados em `/mnt/project-files/revisao-g1/2026-11-28-analise-revisao-g1.md`.
