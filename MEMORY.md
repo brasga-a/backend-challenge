@@ -7,18 +7,21 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 14:45 BRT · por: Claude
-- **Branch:** `g5-auth`, criada da `main` em `674d3bd` (merge do PR #4, G4). Pushed em `origin/g5-auth`
-- **Gate:** G0–G4 fechados (G4 na `main`, PR #4). **G5 (auth) planejado, não autorizado**: plano `docs/plans/2026-11-28-plano-g5.md` com D1–D12 aguardando o arquiteto; `handoff.md` ainda é o do G4
-- **Último commit verde:** merge `674d3bd` na `main`. Evidência do G4: unit 341, integration 75, concurrency 9 (C1–C8). `docs/reviews/2026-11-28-evidencia-g4.md`
+- **Atualizado em:** 2026-11-28 15:00 BRT · por: Claude
+- **Branch:** `g5-auth` (da `main` em `674d3bd`), pushed em `origin/g5-auth`; PR para a `main` aberto, aguardando revisão
+- **Gate:** G0–G4 fechados (G4 na `main`, PR #4). **G5 implementado** (plano `docs/plans/2026-11-28-plano-g5.md`, D1–D12 aprovados; roadmap G5.1–G5.3 `[x]`); aguarda revisão do arquiteto e merge
+- **Último commit verde:** `docs(g5): evidência do gate`. Do zero: test:schema ok; unit 382, integration 121, concurrency 9 (C1–C8) pass; typecheck, typecheck:tests e purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g5.md`
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
-- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x (já no package.json)
-- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** arquiteto aprovar D1–D12 do plano do G5 e atualizar o `handoff.md`; depois implementar passos 0–5 do plano. Alternativa: pular o G5 (cortável) e ir ao G6
+- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x
+- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` (agora sobe o Keycloak também) + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
+- **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret` (`infra/keycloak/realm.json`)
+- **Próximo passo:** revisão/merge do G5; depois handoff do G6 (pino com `redact`, `prom-client` nos ganchos do G4, reconciliação)
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
-- **Bloqueios:** aprovação do plano do G5. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
+- **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
 ## Aprendizados e armadilhas
+- Keycloak (import de realm): o papel de um client `client_credentials` vai no usuário `service-account-<clientId>` (`serviceAccountClientId` + `realmRoles`), não no client; sem ele o token sai sem `realm_access.roles`.
+- `jose`: erro de rede ao buscar o JWKS não é `JOSEError`; o verificador trata como 401 só a lista explícita de erros de token e o resto como 503.
 - `em.execute` (SQL cru do MikroORM) devolve `timestamptz` como **string**, não `Date`: converta com `new Date(...)` (o publisher quebrou com `occurredAt.getTime is not a function`).
 - Abertura de wallet gera `WagerTransactionProcessed` com `aggregateId` = id da tx OPENING (não a wallet) + `WalletBalanceChanged` com a wallet.
 - Teste de reentrega pela fila: o FIFO descarta o mesmo `MessageDeduplicationId` por 5 min; reenvie com `dedupId` diferente (`sendWagerMessage(..., { dedupId })`) para simular a reentrega tardia do mesmo `messageId`.
@@ -102,4 +105,10 @@
 - Evidência: só documentação; nenhum código alterado.
 - Commit: `docs(g5): plano de implementação`
 - Pendências: aprovação do arquiteto (D1–D12) e texto do `handoff.md`.
+
+### 2026-11-28 15:00 BRT · Claude · G5 passos 0–5 (G5.1–G5.3) — gate G5 concluído
+- Feito: aprovação do arquiteto às 14:34 BRT ("aprovo e pode editar o handoff"); `handoff.md` do G5. Keycloak sem profile no compose de testes (D3, ADR-008 ajustada); env de auth em schema próprio; `realm.json` com 3 clients M2M; `TokenVerifierPort` + `KeycloakTokenVerifier` (`jose`); `AuthGuard` global fail-closed, `@Public`, `@Roles`, ownership depois do zod, leitura do provider filtrada (404); 401/403/503 no envelope; suíte G3/G4 com tokens reais; matriz 401/403/404/200/503; `spec/05` alinhada à ADR-006.
+- Evidência: do zero (down -v/up): migration:up 0001+0002; test:schema ALL PASSED; test:unit 382 pass; test:integration 121 pass; test:concurrency 9 pass; typecheck, typecheck:tests e check:domain-purity OK. `docs/reviews/2026-11-28-evidencia-g5.md`.
+- Commit: `chore(g5): env de auth e keycloak no compose de testes` … `test(g5): matriz de autorização` + `docs(g5): evidência do gate`
+- Pendências: revisão do arquiteto e merge na `main` por PR com merge commit.
 
