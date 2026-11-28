@@ -106,4 +106,10 @@ describe('Money — moedas e imutabilidade', () => {
     expect(Money.fromStored('-5.00', 'BRL').isNegative()).toBe(true);
     expect(() => Money.fromStored('5.0', 'BRL')).toThrow(InvalidMoneyError);
   });
+
+  test('fromStored: limite de numeric(20,2) é 18 dígitos inteiros', () => {
+    expect(Money.fromStored('999999999999999999.99', 'BRL').toString()).toBe('999999999999999999.99');
+    expect(Money.fromStored('-999999999999999999.99', 'BRL').isNegative()).toBe(true);
+    expect(() => Money.fromStored('1000000000000000000.00', 'BRL')).toThrow(InvalidMoneyError);
+  });
 });

@@ -37,3 +37,14 @@ export const envSchema = z
   });
 
 export type AppConfig = z.infer<typeof envSchema>;
+
+/**
+ * O MikroORM mescla variáveis MIKRO_ORM_* por cima das opções (e lê o `.env` sozinho), então
+ * `MIKRO_ORM_ALLOW_GLOBAL_CONTEXT=true` ou `MIKRO_ORM_CLIENT_URL` mudariam a config em silêncio.
+ * O boot recusa qualquer uma (plano do G3, D5; revisão do G1, S3).
+ */
+export function findMikroOrmOverrides(env: Record<string, string | undefined>): string[] {
+  return Object.keys(env)
+    .filter((key) => key.startsWith('MIKRO_ORM_'))
+    .sort();
+}

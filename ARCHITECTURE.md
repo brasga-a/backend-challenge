@@ -246,6 +246,11 @@ Decisão completa em [ADR-010](docs/adrs/ADR-010-error-contract.md) (tabela por 
 
 Regra: **status HTTP decide se pode reenviar**; o `failureCode` diz por quê. Todo erro tem `retryable` explícito.
 
+Detalhes do envelope (G3):
+- 404 usa `code: "NOT_FOUND"`; erro inesperado sem classificação sai como 500 `INTERNAL_INVARIANT_VIOLATION`.
+- 500 `FAILED` devolve `{ error: { code, message, retryable: false, correlationId }, transactionId, idempotentReplay }`: a transação fica gravada e auditável pelo `transactionId`.
+- 503 também cobre espera por conexão do pool (`acquireTimeout`); o provedor reenvia com a mesma `Idempotency-Key` e recebe replay.
+
 ---
 
 ## 13. Reconciliação
@@ -275,6 +280,7 @@ Regra: **status HTTP decide se pode reenviar**; o `failureCode` diz por quê. To
 ## 16. Limitações conhecidas
 
 - Hot wallet limitada pela serialização do lock.
+- UUIDs não são normalizados antes do `payloadHash` (ADR-004 R5): `walletId` em maiúsculas é aceito e vira `PLAYER_WALLET_MISMATCH`.
 - Outbox at-least-once: consumidores precisam deduplicar por `eventId`.
 - Reversão parcial fora de escopo.
 - REFUND/ROLLBACK de BET já liquidada por WIN é aceito (interpretação 7, ADR-007).

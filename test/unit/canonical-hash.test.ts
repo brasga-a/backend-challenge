@@ -49,6 +49,10 @@ describe('computeWagerPayloadHash', () => {
   });
 
   test.each([
+    ['providerId', { providerId: 'provider-b' }],
+    ['externalTransactionId', { externalTransactionId: 'transaction-124' }],
+    ['playerId', { playerId: 'outro-player' }],
+    ['gameId', { gameId: 'outro-jogo' }],
     ['amount', { money: { amount: '25.01', currency: 'BRL' } }],
     ['currency', { money: { amount: '25.00', currency: 'USD' } }],
     ['kind', { kind: 'WIN' }],
@@ -57,6 +61,14 @@ describe('computeWagerPayloadHash', () => {
     ['reference', { referenceExternalTransactionId: 'x' }],
   ])('muda quando %s muda (payload divergente ⇒ conflito)', (_f, change) => {
     expect(computeWagerPayloadHash({ ...payload, ...change })).not.toBe(computeWagerPayloadHash(payload));
+  });
+
+  test('valor fixo: SHA-256 do JSON canônico, calculado fora do código (contrato da ADR-004)', () => {
+    // Oráculo independente: Python hashlib.sha256(json.dumps(p, sort_keys=True, separators=(',', ':')))
+    expect(canonicalJson(payload)).toBe(
+      '{"externalTransactionId":"transaction-123","gameId":"fortune-chimp","kind":"BET","money":{"amount":"25.00","currency":"BRL"},"playerId":"0192f28f-5dc0-7d58-bdb2-814ad6a0f4a1","providerId":"provider-a","roundId":"round-987","walletId":"0192f291-27dd-7d3f-8071-5f8685deef37"}',
+    );
+    expect(computeWagerPayloadHash(payload)).toBe('629836932b79106b99523d06a1e7fa80689b0ea1e1c47aa3f0a5a2c87d0c4344');
   });
 
   test('valor estável (regressão: o algoritmo é contrato documentado)', () => {
