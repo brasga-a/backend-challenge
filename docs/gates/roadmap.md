@@ -61,8 +61,8 @@ Plano detalhado (arquivos, ordem, evidências): [`../plans/2026-11-28-plano-g1.m
 
 1. [x] Dependências: `bun add` NestJS (core, common, platform-express), MikroORM (core, postgresql, migrations), `@aws-sdk/client-sqs`, `pino`, `nestjs-pino`, `prom-client`, `jose`, `zod`; dev: `typescript`, `@types/bun`. `tsconfig`: `"types": ["bun"]`. → `bun run typecheck`
 2. [ ] `docker-compose.yml` (dev): postgres 16, localstack (sqs), keycloak 26 (`start-dev --import-realm`, realm mínimo), app escalável; healthchecks + `depends_on: service_healthy`. → `docker compose up -d --wait`
-3. [ ] `docker-compose.test.yml` (ADR-008): `name: wagering-test`, só infra, portas/volumes próprios. → `docker compose -f docker-compose.test.yml up -d --wait`
-4. [ ] `infra/localstack/init-sqs.sh`: `wager-transactions.fifo`, `wager-transactions-dlq.fifo` (redrive `maxReceiveCount=5`), `wagering-events.fifo`. → `awslocal sqs list-queues`
+3. [x] `docker-compose.test.yml` (ADR-008): `name: wagering-test`, só infra, portas/volumes próprios. → `docker compose -f docker-compose.test.yml up -d --wait`
+4. [x] `infra/localstack/init-sqs.sh`: `wager-transactions.fifo`, `wager-transactions-dlq.fifo` (redrive `maxReceiveCount=5`), `wagering-events.fifo`. → `awslocal sqs list-queues`
 5. [ ] Bootstrap NestJS com Bun + `ConfigModule` com env validado por zod (falha rápida com env inválido).
 6. [ ] `HealthModule`: `/health/live` 200; `/health/ready` 200 com PG+SQS, 503 sem PG **ou** sem SQS (spec/03).
 7. [ ] MikroORM config + `Migration0001Initial` executando `migrations/sql/0001_initial.{up,down}.sql` (**não reescrever o SQL**). Scripts `migration:up` / `migration:down`.

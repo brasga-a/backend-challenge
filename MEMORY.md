@@ -24,6 +24,8 @@
 - O usuário usa **fish**: nada de `export`/`source .env`; env via `bun --env-file=` nos scripts.
 - `docs/reviews/2026-11-28-revisao-documentacao.md` chama a ADR-008 de "Proposed"; hoje está Accepted (revisão é histórica, não editar).
 - Seções *Risk/Suggest* não commitadas nas ADRs 001–007 são sugestões, não decisão (ex.: ADR-001 R4 replay antes do lock contraria `design/01`).
+- LocalStack `4.14.0` (build 2026-02-26) sobe sem token de conta; tags mais novas não testadas. Healthcheck em `/_localstack/init/ready` (`"completed": true`).
+- Imagem do Keycloak não tem `curl`: healthcheck via `/dev/tcp` do bash na porta 9000.
 - `design/01` passos 5–6: ledger precisa ser inserido **depois** da tx (FK imediata) — R06.
 - Wallet aberta com saldo 0 começa em `version 1` sem lançamento; 1º lançamento é v2 — R15.
 
@@ -83,3 +85,9 @@
 - Evidência: `bun run typecheck` → sem erros · `bun run test:unit` → 153 pass, 0 fail · `bun run check:domain-purity` → OK (17 files).
 - Commit: `chore(g1): dependências e tsconfig bun`
 - Pendências: passo 2 (compose de testes + filas).
+
+### 2026-11-28 06:58 BRT · Claude · G1 passos 3+4 (compose de testes + filas)
+- Feito: `docker-compose.test.yml` (`name: wagering-test`, sem app; postgres:16.16-alpine em 55432/tmpfs; localstack/localstack:4.14.0 em 14566 com `SERVICES=sqs`; quay.io/keycloak/keycloak:26.6.2 no profile `auth` em 18080/19000); `infra/localstack/init-sqs.sh` (+x, idempotente); `infra/keycloak/realm.json` mínimo; `.env.test` versionado (`!.env.test` no `.gitignore`, E1).
+- Evidência: `docker compose -f docker-compose.test.yml up -d --wait` → PG e LocalStack healthy (~40 s com pull), Keycloak ausente · `awslocal sqs list-queues` → 3 filas · `get-queue-attributes` → `maxReceiveCount` "5", `FifoQueue` true · rodar o init de novo → OK (idempotente) · `--profile auth up -d --wait keycloak` → healthy em ~54 s, issuer `http://localhost:18080/realms/wagering`.
+- Commit: `feat(g1): compose de testes e filas SQS`
+- Pendências: passo 3 do plano (MikroORM + migration 0001).

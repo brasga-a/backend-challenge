@@ -1,0 +1,61 @@
+# Ambiente de TESTES (ADR-008): só infraestrutura, sem app.
+# A app sob teste roda no host (Bun.spawn) com .env.test.
+name: wagering-test
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    environment:
+      POSTGRES_DB: wagering_test
+      POSTGRES_USER: wagering
+      POSTGRES_PASSWORD: wagering
+    ports:
+      - "55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      # -h 127.0.0.1 força TCP: só abre após o restart interno do entrypoint (ADR-008 R1).
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "wagering", "-d", "wagering_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+  localstack:
+    image: localstack/localstack:4.14.0
+    environment:
+      SERVICES: sqs
+      AWS_DEFAULT_REGION: us-east-1
+    ports:
+      - "14566:4566"
+    volumes:
+      - ./infra/localstack/init-sqs.sh:/etc/localstack/init/ready.d/init-sqs.sh:ro
+    healthcheck:
+      # /_localstack/health fica verde antes das filas existirem; init/ready só após o ready.d.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:4566/_localstack/init/ready | grep -q '\"completed\": *true'"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.6.2
+    profiles: [auth]
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:18080
+    ports:
+      - "18080:8080"
+      - "19000:9000"
+    volumes:
+      - ./infra/keycloak/realm.json:/opt/keycloak/data/import/realm.json:ro
+    healthcheck:
+      # A imagem não tem curl: HTTP cru pelo bash na porta de gerenciamento.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
