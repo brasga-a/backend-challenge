@@ -1,7 +1,7 @@
 # Handoff — fatia autorizada atual
 
 > Agentes: implemente **somente** o que está aqui. Ao fechar o gate, o arquiteto atualiza este arquivo.
-> Atualizado em 2026-11-28 10:21 BRT por autorização escrita do arquiteto (aprovação do plano do G3, D1–D8).
+> Atualizado em 2026-11-28 11:20 BRT por pedido escrito do arquiteto ("Atualize o handoff"), após o merge do G3 na `main` (PR #3).
 
 ## Estado
 
@@ -11,40 +11,41 @@
 | G1 infra | ✅ fechado — merge na `main` (PR #2); evidência no Log do `MEMORY.md` |
 | G2 domínio | ✅ fechado — `bun run test:unit` (210 testes após o reforço por mutation testing), `bun run check:domain-purity`, `tsc` estrito OK |
 | Schema SQL | ✅ `migrations/sql/0001_initial.{up,down}.sql` validado em PG16 (`test/schema/schema-check.sql`) |
-| **G3 persistência + HTTP** | 🔨 **autorizado agora** |
+| G3 persistência + HTTP | ✅ fechado — merge na `main` (PR #3); evidência em `docs/reviews/2026-11-28-evidencia-g3.md` |
+| **G4 mensageria e falhas** | 🔨 **autorizado agora** |
 
-## G3 — Persistência + HTTP (autorizado)
+## G4 — Mensageria e falhas (autorizado)
 
-Plano aprovado: [`../plans/2026-11-28-plano-g3.md`](../plans/2026-11-28-plano-g3.md). Passo a passo: `roadmap.md` § G3 (G3.0–G3.9), na ordem do plano (passo 0 de preparação; `assertLedgerConsistent` antecipado para antes do primeiro teste de integração).
+Passo a passo: `roadmap.md` § G4 (G4.1–G4.8). Decisões já tomadas: ADR-004 (inbox), ADR-005 (publisher, `SKIP LOCKED`, lote 10), ADR-009 (lease/TTL das pendências), ADR-011 (consumer, destino por falha, DLQ, shutdown), `spec/04` (eventos v1), `design/02` (mensageria e fault injection). Antes de codar, o agente escreve o plano em `docs/plans/AAAA-MM-DD-plano-g4.md` e o arquiteto aprova, como no G3.
 
 ### Fazer
-- **Preparação (revisão do G1):** guarda única do banco de testes em `scripts/lib/test-env-guard.ts` (URL completa: host local, porta 55432, nome exato `wagering_test`; nenhuma `MIKRO_ORM_*` no env; `current_database()` antes do `down`), usada por `scripts/migrate.ts`, `scripts/test-schema.ts` e pelo preload. O `down` só roda no banco de testes, qualquer que seja o `NODE_ENV`; o `up` continua livre (serviço `migrate` do compose de dev). Timeout do `/health/ready` em 1 s (`design/03`).
-- **Migration 0002** conforme `spec/02-database.md`, com `up` e `down`, e os 2 casos novos em `schema-check.sql`.
-- **Preload dos testes** (`bunfig.toml` → `test/support/setup.ts`, ADR-008): lê o `.env.test` e **sobrescreve** `process.env`; aborta se o banco não for o de testes ou se `SQS_ENDPOINT` não for a porta 14566; roda `migration:up` uma vez; cria e apaga as filas da execução. `bun run test:unit` continua rodando sem infraestrutura.
-- **`assertLedgerConsistent`** (`design/04`), validado com e sem OPENING, wallet vazia e divergência forjada.
-- `EntitySchema` sobre tipos de linha + mappers `rehydrate`/`Money.fromStored` (ADR-002); repositórios com o `em` do callback de `em.transactional()`, `SELECT … FOR UPDATE` como primeira leitura (ADR-001), `UPDATE … WHERE version` com `affectedRows === 1`.
-- `allowGlobalContext: false` explícito e recusa de qualquer variável `MIKRO_ORM_*` no `env.schema.ts`.
-- `CreateWalletUseCase` + consultas (wallet, transação, ledger com cursor).
-- `ProcessWagerTransactionUseCase` conforme `design/01-use-cases.md`, usando `settleWager()`; idempotência em 2 camadas (ADR-004, 5 casos); retry único de `23505` em fork novo; `FAILED` em transação nova (ADR-010); outbox gravada na **mesma** transação, sem publicar. A assinatura aceita `inbox?`, mas o ramo da inbox fica para o G4.
-- HTTP conforme `spec/03-api.md` (zod strict, envelope de erro, `X-Correlation-Id`, 503 com `Retry-After`), sem auth.
-- Testes de integração (atomicidade, 409, 422, 400, 503, 500, 202) e concorrência C1–C3.
+- **Consumer SQS** chamando o **mesmo** `ProcessWagerTransactionUseCase`; ramo da inbox na mesma transação, depois do lock da wallet, com hash de envelope (ADR-004 Decision 1); ack só depois do commit.
+- **Classificação de erro** do consumer (negócio → ack; transitório → visibilidade com backoff; permanente → DLQ), limite de tentativas e `WALLET_NOT_FOUND` conforme ADR-011.
+- **Shutdown gracioso:** SIGTERM para de receber e drena as mensagens em voo.
+- **`OutboxPublisher`** com `FOR UPDATE SKIP LOCKED` (ADR-005); `published_at` só por evento confirmado pelo SQS.
+- **`PendingReferenceWorker`** com claim/lease, backoff, limite de tentativas, TTL e evento (ADR-009).
+- Flags `HTTP_ENABLED`, `CONSUMER_ENABLED`, `OUTBOX_ENABLED`, `PENDING_WORKER_ENABLED` honradas no boot.
+- **Fault injection** (`crash_after_commit_before_ack`, `crash_after_publish_before_mark`), só em `NODE_ENV=test`.
+- Integração (redelivery, retry/DLQ, publishers concorrentes, restart) e concorrência C4–C8.
 
-### Pode tocar (exceções ao congelamento do G2)
-- **Arquivos novos** em `test/unit/` para funções puras da camada `application` e dos scripts (guarda, mappers, cursor, classificação de idempotência, tradutor de erros, mapeamento HTTP). Os 6 arquivos do G2 em `test/unit/` continuam congelados.
-- Em `src/**/domain/**`, **só** a troca de `throw new Error` por `InvalidTransactionStateError` em `wager-settlement.ts` e `events/wagering-events.ts`.
+### Pode tocar
+- Arquivos novos em `test/unit/` para funções puras da `application` e da mensageria.
+- Código do G3 fora de `domain/` quando o G4 exigir (ex.: ramo `inbox?` do use case, módulos Nest, `main.ts`), sem mudar o contrato HTTP de `spec/03`.
 
 ### Não fazer ainda
-Consumer SQS, ramo da inbox, `OutboxPublisher`, `PendingReferenceWorker`, `HTTP_ENABLED=false`, auth, métricas, reconciliação, pool dedicado ao health (P6), `query_timeout` global.
+Auth (G5), métricas e reconciliação (G6), README final e teste de carga (G7), fast path de replay sem lock (ADR-001/ADR-004 R7), pool dedicado ao health (P6).
 
 ### Não tocar
-`src/**/domain/**` e `src/shared/**` (salvo a exceção acima) e os arquivos existentes de `test/unit/**`. Mudança exige aprovação do arquiteto.
+`src/**/domain/**`, `src/shared/**` e os arquivos existentes de `test/unit/**`. Mudança exige aprovação do arquiteto.
 
-### Regras específicas do G3
-- Todo teste de integração e concorrência que cria wallet termina em `assertLedgerConsistent`. Testes de infraestrutura que não criam wallet (guarda, health, boot) estão dispensados.
+### Regras específicas do G4
+- Todo teste de integração e concorrência que cria wallet termina em `assertLedgerConsistent`. Testes de infraestrutura que não criam wallet estão dispensados.
+- Nenhuma chamada ao SQS dentro de `em.transactional()` financeiro (INV-C04); só o `OutboxPublisher` publica eventos.
+- Testes com SQS real (LocalStack do compose de testes), nunca mockado fora de `test/unit/`.
 
 ### Critério de saída
 Compose de testes do zero:
-`docker compose -f docker-compose.test.yml down -v` → `up -d --wait` → `bun run migration:up` → `bun run test:schema` verde → `bun run test:unit` → `bun run test:integration` → `bun run test:concurrency` (C1, C2, C3) → `bun run typecheck` → `bun run check:domain-purity`. Todos verdes; roadmap G3.0–G3.9 `[x]`.
+`docker compose -f docker-compose.test.yml down -v` → `up -d --wait` → `bun run migration:up` → `bun run test:schema` → `bun run test:unit` → `bun run test:integration` → `bun run test:concurrency` (C1–C8) → `bun run typecheck` → `bun run check:domain-purity`. Todos verdes; roadmap G4.1–G4.8 `[x]`.
 
-## Próximo: G4 (não autorizado ainda)
-Consumer SQS com inbox na mesma transação, `OutboxPublisher` com `SKIP LOCKED`, `PendingReferenceWorker`, `HTTP_ENABLED=false`, healthcheck do LocalStack, C4–C8.
+## Próximo: G5 (não autorizado ainda)
+Auth com Keycloak (client credentials, papéis `operator`/`provider`), conforme ADR-006 e `spec/05-auth.md`.
