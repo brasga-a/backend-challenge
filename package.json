@@ -1,0 +1,16 @@
+{
+  "name": "distributed-wagering-processor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test",
+    "test:unit": "bun test test/unit",
+    "test:integration": "bun test test/integration",
+    "test:concurrency": "bun test test/concurrency",
+    "test:load": "bun run test/load/run.ts",
+    "test:schema": "psql \"$DATABASE_URL\" -v ON_ERROR_STOP=1 -f test/schema/schema-check.sql",
+    "check:domain-purity": "bun run scripts/check-domain-purity.ts"
+  }
+}

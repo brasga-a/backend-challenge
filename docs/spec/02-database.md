@@ -1,5 +1,7 @@
 # Spec 02 — Schema do banco
 
+> **Fonte executável:** [`migrations/sql/0001_initial.up.sql`](../../migrations/sql/0001_initial.up.sql) / `.down.sql`, validados em PostgreSQL 16 por [`test/schema/schema-check.sql`](../../test/schema/schema-check.sql) (`bun run test:schema`). Se este texto divergir do SQL, o SQL vence. Diferenças do SQL em relação ao texto abaixo: FK composta `(wallet_id, currency) → wallets(id, currency)` no ledger, `ck_tx_opening_internal` bidirecional, `ck_tx_no_self_reference`, triggers de DELETE/TRUNCATE também em `wager_transactions`.
+
 > Restrição 9 do README: unicidade, imutabilidade e não-negatividade **no schema**. Este arquivo é a referência para as migrations.
 > Migrations MikroORM, versionadas, cada uma com `up()` **e** `down()`.
 
