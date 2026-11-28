@@ -5,6 +5,9 @@ import { headerValue, type HttpRequest, type HttpResponse } from '../../../http/
 import { parseOrThrow, parseUuidParam, toMoney } from '../../../http/validation';
 import { ProcessWagerTransactionUseCase } from '../application/process-wager-transaction.use-case';
 import { TransactionQueries } from '../application/transaction-queries';
+import { assertActsAsProvider, readScopeOf } from '../../auth/application/authorization';
+import { Roles } from '../../auth/http/auth.decorators';
+import { principalOf } from '../../auth/http/principal';
 import { toHttpResult } from '../application/wager-result';
 import { wagerRequestSchema } from '../application/wager-request.schema';
 import { WagerTransactionKind } from '../domain/wager-transaction';
@@ -22,7 +25,9 @@ export class WageringController {
     @Inject(TransactionQueries) private readonly queries: TransactionQueries,
   ) {}
 
+  /** Só `provider`, e o `providerId` do corpo precisa ser o do token (ADR-006; ownership depois do zod, D5). */
   @Post('wagering/transactions')
+  @Roles('provider')
   async submit(@Body() body: unknown, @Req() req: HttpRequest, @Res({ passthrough: true }) res: HttpResponse) {
     const idempotencyKey = headerValue(req, IDEMPOTENCY_HEADER);
     if (idempotencyKey === undefined || idempotencyKey.length === 0) {
@@ -36,10 +41,13 @@ export class WageringController {
       throw new RequestValidationError('OPENING é interno e não pode ser enviado', 'KIND_NOT_ALLOWED');
     }
     const input = parseOrThrow(wagerBody, body);
+    const money = toMoney(input.money, 'money');
+    // ownership só depois de toda a validação do corpo (plano do G5, D5)
+    assertActsAsProvider(principalOf(req), input.providerId);
     const correlationId = correlationIdOf(req);
 
     const result = await this.processWager.execute({
-      request: { ...input, money: toMoney(input.money, 'money') },
+      request: { ...input, money },
       idempotencyKey,
       correlationId,
     });
@@ -59,13 +67,22 @@ export class WageringController {
     };
   }
 
+  /** `operator` lê tudo; `provider` só as próprias, de outro → 404 (ADR-006, política de leitura). */
   @Get('wagering/transactions/:transactionId')
-  async getById(@Param('transactionId') transactionId: string) {
-    return toWagerTransactionDto(await this.queries.getById(parseUuidParam(transactionId, 'transactionId')));
+  @Roles('provider', 'operator')
+  async getById(@Param('transactionId') transactionId: string, @Req() req: HttpRequest) {
+    const scope = readScopeOf(principalOf(req));
+    return toWagerTransactionDto(await this.queries.getById(parseUuidParam(transactionId, 'transactionId'), scope));
   }
 
   @Get('providers/:providerId/wagering/transactions/:externalTransactionId')
-  async getByExternal(@Param('providerId') providerId: string, @Param('externalTransactionId') externalTransactionId: string) {
-    return toWagerTransactionDto(await this.queries.getByExternal(providerId, externalTransactionId));
+  @Roles('provider', 'operator')
+  async getByExternal(
+    @Param('providerId') providerId: string,
+    @Param('externalTransactionId') externalTransactionId: string,
+    @Req() req: HttpRequest,
+  ) {
+    const scope = readScopeOf(principalOf(req));
+    return toWagerTransactionDto(await this.queries.getByExternal(providerId, externalTransactionId, scope));
   }
 }

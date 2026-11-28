@@ -1,4 +1,5 @@
 import { expect } from 'bun:test';
+import { authHeaders, type Identity } from './auth';
 import { newId } from './db';
 
 /** Cliente HTTP mínimo dos testes de API/concorrência (corpo sempre JSON). */
@@ -8,10 +9,21 @@ export interface JsonResponse {
   body: Record<string, unknown>;
 }
 
-export async function call(base: string, method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<JsonResponse> {
+/**
+ * `as` escolhe a identidade (token real do Keycloak, G5); sem `as`, a identidade padrão de `defaultIdentity`.
+ * Headers explícitos (inclusive `authorization`) vencem.
+ */
+export async function call(
+  base: string,
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = {},
+  as?: Identity,
+): Promise<JsonResponse> {
   const res = await fetch(`${base}${path}`, {
     method,
-    headers: { 'content-type': 'application/json', ...headers },
+    headers: { 'content-type': 'application/json', ...(await authHeaders(method, path, body, as)), ...headers },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   });
   const text = await res.text();

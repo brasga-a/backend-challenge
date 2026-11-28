@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { correlationIdOf } from '../../../http/correlation';
 import type { HttpRequest } from '../../../http/http-types';
 import { moneySchema, parseOrThrow, parseUuidParam, toMoney } from '../../../http/validation';
+import { Roles } from '../../auth/http/auth.decorators';
 import { CreateWalletUseCase } from '../application/create-wallet.use-case';
 import { parseLedgerLimit } from '../application/ledger-cursor';
 import { WalletQueries } from '../application/wallet-queries';
@@ -11,8 +12,9 @@ import { toCreatedWalletDto, toLedgerEntryDto, toWalletDto } from './wallet.dto'
 const createWalletBody = z.strictObject({ playerId: z.uuid(), initialBalance: moneySchema });
 const ledgerQuery = z.strictObject({ cursor: z.string().optional(), limit: z.string().optional() });
 
-/** spec/03 — rotas de operador (sem auth até o G5). */
+/** spec/03 — rotas de operador (ADR-006: wallet e ledger só `operator`). */
 @Controller('wallets')
+@Roles('operator')
 export class WalletController {
   constructor(
     @Inject(CreateWalletUseCase) private readonly createWallet: CreateWalletUseCase,

@@ -101,9 +101,9 @@ Pré-requisitos R09–R13 **decididos e documentados** no F2: ADR-004 (inbox), A
 ## G5 — Auth (cortável)
 Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transações, 404 para outras; wallet/ledger só `operator`). Se G5 for cortado: `AuthGuard` no-op atrás de `TokenVerifierPort` + desenho documentado no ARCHITECTURE (README §2).
 
-1. [ ] Realm Keycloak importado (Provider/Operator, client credentials — ADR-006).
-2. [ ] Guards JWT com `jose`; ownership de provider; health sem auth.
-3. [ ] **Evidência G5:** testes 401/403/200 de `spec/05-auth.md`; suíte G3/G4 verde com tokens reais.
+1. [x] Realm Keycloak importado (Provider/Operator, client credentials — ADR-006).
+2. [x] Guards JWT com `jose`; ownership de provider; health sem auth.
+3. [x] **Evidência G5:** testes 401/403/200 de `spec/05-auth.md`; suíte G3/G4 verde com tokens reais.
 
 ## G6 — Observabilidade
 1. [ ] Logs JSON pino com IDs de correlação e redação de dados sensíveis.

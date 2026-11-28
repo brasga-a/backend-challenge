@@ -43,6 +43,22 @@ export class NotFoundError extends ApplicationError {
   }
 }
 
+/** 401 (spec/03; plano do G5, D1): sem token, token malformado, assinatura/claims inválidas ou expirado. */
+export class UnauthenticatedError extends ApplicationError {
+  readonly code = 'UNAUTHENTICATED';
+  constructor(message: string, cause?: unknown) {
+    super(message, { cause });
+  }
+}
+
+/** 403 (spec/03; plano do G5, D1): papel insuficiente ou `providerId` diferente do token. */
+export class ForbiddenError extends ApplicationError {
+  readonly code = 'FORBIDDEN';
+  constructor(message: string) {
+    super(message);
+  }
+}
+
 /** Códigos de request da ADR-010 §1 que saem como 400. */
 export type RequestValidationCode = 'VALIDATION_ERROR' | 'INVALID_MONEY' | 'KIND_NOT_ALLOWED' | 'IDEMPOTENCY_KEY_REQUIRED';
 
