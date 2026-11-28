@@ -103,3 +103,10 @@
 - Evidência: `bun run test:schema` → 22 checagens `NOTICE: ok [235xx]`, `SCHEMA CHECK: ALL PASSED`, exit 0 · `env DATABASE_URL=postgres://wagering:wagering@localhost:5432/wagering bun run scripts/test-schema.ts` → abortado sem executar SQL, exit 1.
 - Commit: `feat(g1): test:schema só no banco de testes`
 - Pendências: passo 5 do plano (bootstrap Nest + config zod).
+
+### 2026-11-28 06:57 BRT · Claude · G1 passo 5 (bootstrap Nest + config zod)
+- Feito: `src/main.ts` (`reflect-metadata` primeiro, `enableShutdownHooks`, warn quando `FAULT_INJECT` ativo); `src/app.module.ts`; `src/config/env.schema.ts` (zod: env, URLs, filas `.fifo`, `LOG_LEVEL`, flags de design/02 com default `true`, `FAULT_INJECT` só com `NODE_ENV=test` — design/02 linha 82, mais estrito que o "proibido em produção" do plano); `src/config/config.module.ts` (`@Global`, provider `APP_CONFIG`, `process.exit(1)` com `z.prettifyError`); `src/database/database.module.ts` (provider `MikroORM` com `connect: false` para a app subir mesmo com o PG fora, `orm.close` no shutdown). Scripts `start` / `start:test`.
+- Evidência: `bun run start:test` → "Nest application successfully started", porta 13000 · `env DATABASE_URL=nao-e-url bun --env-file=.env.test src/main.ts` → "Invalid URL → at DATABASE_URL", exit 1 · `env NODE_ENV=production FAULT_INJECT=crash_after_commit_before_ack …` → "FAULT_INJECT só é permitido com NODE_ENV=test", exit 1 · `bun run typecheck` OK. DI do Nest 12 sob Bun funcionou com `@Inject(TOKEN)` explícito.
+- Correção: os horários das 3 entradas anteriores desta sessão (06:58, 07:05, 07:10) foram estimados errado; os reais são ~06:52, ~06:54 e ~06:55 BRT.
+- Commit: `feat(g1): bootstrap nest e config validada`
+- Pendências: passo 6 do plano (HealthModule).

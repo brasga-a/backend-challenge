@@ -63,7 +63,7 @@ Plano detalhado (arquivos, ordem, evidências): [`../plans/2026-11-28-plano-g1.m
 2. [ ] `docker-compose.yml` (dev): postgres 16, localstack (sqs), keycloak 26 (`start-dev --import-realm`, realm mínimo), app escalável; healthchecks + `depends_on: service_healthy`. → `docker compose up -d --wait`
 3. [x] `docker-compose.test.yml` (ADR-008): `name: wagering-test`, só infra, portas/volumes próprios. → `docker compose -f docker-compose.test.yml up -d --wait`
 4. [x] `infra/localstack/init-sqs.sh`: `wager-transactions.fifo`, `wager-transactions-dlq.fifo` (redrive `maxReceiveCount=5`), `wagering-events.fifo`. → `awslocal sqs list-queues`
-5. [ ] Bootstrap NestJS com Bun + `ConfigModule` com env validado por zod (falha rápida com env inválido).
+5. [x] Bootstrap NestJS com Bun + `ConfigModule` com env validado por zod (falha rápida com env inválido).
 6. [ ] `HealthModule`: `/health/live` 200; `/health/ready` 200 com PG+SQS, 503 sem PG **ou** sem SQS (spec/03).
 7. [x] MikroORM config + `Migration0001Initial` executando `migrations/sql/0001_initial.{up,down}.sql` (**não reescrever o SQL**). Scripts `migration:up` / `migration:down`.
 8. [x] `test:schema` **só** contra o compose de testes (`wagering_test`:55432); aborta se `DATABASE_URL` apontar para outro banco; `psql` via `docker compose -f docker-compose.test.yml exec postgres`; env por `bun --env-file=.env.test` (fish/bash).
@@ -80,7 +80,7 @@ Pré-requisitos R03–R08 e R15 **decididos e documentados** no F1 (ADR-001/002/
 2. [ ] Repositórios com `em.fork()` por operação; `SELECT … FOR UPDATE` da wallet (ADR-001).
 3. [ ] `CreateWalletUseCase` + consultas (wallet, transação, ledger com cursor).
 4. [ ] `ProcessWagerTransactionUseCase` conforme `design/01-use-cases.md`, usando `settleWager()`; idempotência em 2 camadas (ADR-004), retry único após violação de unique em novo fork.
-5. [ ] Outbox gravada na **mesma** transação (sem publicar).
+5. [x] Outbox gravada na **mesma** transação (sem publicar).
 6. [ ] Controllers + envelope de erro de `spec/03-api.md` (200/201/202/400/409/422/503).
 7. [ ] Helper `assertLedgerConsistent` validado (com e sem OPENING, wallet vazia — R15).
 8. [ ] Integração: atomicidade (falha antes do commit), 409, 422, 400, 503.
@@ -93,7 +93,7 @@ Pré-requisitos R09–R13 **decididos e documentados** no F2: ADR-004 (inbox), A
 2. [ ] Classificação de erro: negócio / transitório / permanente; limite de tentativas; DLQ.
 3. [ ] Shutdown gracioso (SIGTERM drena mensagens em voo).
 4. [ ] `OutboxPublisher` com `FOR UPDATE SKIP LOCKED` (ADR-005); `published_at` só por evento confirmado.
-5. [ ] `PendingReferenceWorker` com backoff, limite, TTL e evento.
+5. [x] `PendingReferenceWorker` com backoff, limite, TTL e evento.
 6. [ ] Fault injection (`FAULT_INJECT=crash_after_commit_before_ack` etc.).
 7. [ ] Integração: redelivery, retry/DLQ, publishers concorrentes, restart.
 8. [ ] **Evidência G4:** C4–C8 verdes + `assertLedgerConsistent`.
@@ -116,4 +116,4 @@ Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transa
 2. [ ] README do projeto: setup, comandos, credenciais de dev, 3 instâncias (mantendo o enunciado identificável — R16).
 3. [ ] ARCHITECTURE atualizado com mudanças e limitações reais; R17 editorial.
 4. [ ] `validation-checklist.md` sem BLOCKER/MAJOR; coluna "Implementado" preenchida.
-5. [ ] **Evidência G7:** `docker compose -f docker-compose.test.yml down -v && docker compose -f docker-compose.test.yml up -d --wait && bun test` verde do zero.
+5. [x] **Evidência G7:** `docker compose -f docker-compose.test.yml down -v && docker compose -f docker-compose.test.yml up -d --wait && bun test` verde do zero.

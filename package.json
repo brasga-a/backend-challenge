@@ -13,7 +13,9 @@
     "test:schema": "bun --env-file=.env.test scripts/test-schema.ts",
     "check:domain-purity": "bun run scripts/check-domain-purity.ts",
     "migration:up": "bun --env-file=.env.test scripts/migrate.ts up",
-    "migration:down": "bun --env-file=.env.test scripts/migrate.ts down"
+    "migration:down": "bun --env-file=.env.test scripts/migrate.ts down",
+    "start": "bun src/main.ts",
+    "start:test": "bun --env-file=.env.test src/main.ts"
   },
   "dependencies": {
     "@aws-sdk/client-sqs": "^3.1179.0",
