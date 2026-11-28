@@ -8,7 +8,7 @@
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
 - **Atualizado em:** 2026-11-28 16:15 BRT · por: Claude
-- **Branch:** `g7-delivery`, criada de `origin/g6-observability` em `56352bc` porque o PR #6 (G6) ainda não está na `main`; depois do merge do #6, atualizar com `git merge origin/main` (nunca rebase)
+- **Branch:** `g7-delivery`, criada de `origin/g6-observability` em `b2e3472` porque o PR #6 (G6) ainda não está na `main`; depois do merge do #6, atualizar com `git merge origin/main` (nunca rebase)
 - **Gate:** G0–G5 fechados (G5 na `main`, PR #5). G6 implementado, PR #6 aguardando revisão/merge. **G7 planejado**: `docs/plans/2026-11-28-plano-g7.md` (D1–D16), aguardando aprovação do arquiteto
 - **Último commit verde:** `docs(g6): evidência do gate` (G6 do zero: unit 416, integration 142, concurrency 9). Evidência: `docs/reviews/2026-11-28-evidencia-g6.md`
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
@@ -114,7 +114,7 @@
 - Pendências: revisão do arquiteto e merge na `main` por PR com merge commit.
 
 ### 2026-11-28 16:15 BRT · Claude · G7 planejamento
-- Feito: conferido que o PR #6 (G6) **não** está na `main` (último merge `4b7d53f`, PR #5); branch `g7-delivery` criada de `origin/g6-observability` (`56352bc`). Plano `docs/plans/2026-11-28-plano-g7.md` (passo 0 + G7.1–G7.5 em 8 commits, arquivos, testes, evidência, decisões D1–D16, texto do handoff). README §13/§14 conferidos contra `design/04`, ADR-001/002/005/008: sem contradição. Achados: `bun test` puro não funciona como evidência (D13); `test:load` aponta para arquivo inexistente e não carrega `.env.test`; F3.1–F3.5 já aplicados, só F3.6 (README) pendente; token do realm dura 300 s (carga precisa renovar, D12).
+- Feito: conferido que o PR #6 (G6) **não** está na `main` (último merge `4b7d53f`, PR #5); branch `g7-delivery` criada de `origin/g6-observability` (`b2e3472`). Plano `docs/plans/2026-11-28-plano-g7.md` (passo 0 + G7.1–G7.5 em 8 commits, arquivos, testes, evidência, decisões D1–D16, texto do handoff). README §13/§14 conferidos contra `design/04`, ADR-001/002/005/008: sem contradição. Achados: `bun test` puro não funciona como evidência (D13); `test:load` aponta para arquivo inexistente e não carrega `.env.test`; F3.1–F3.5 já aplicados, só F3.6 (README) pendente; token do realm dura 300 s (carga precisa renovar, D12).
 - Evidência: só documentação; nenhum código alterado.
 - Commit: `docs(g7): plano de implementação`
 - Pendências: aprovação do arquiteto (D1–D16), texto do `handoff.md` e merge do PR #6 (depois, `git merge origin/main` na `g7-delivery`).
