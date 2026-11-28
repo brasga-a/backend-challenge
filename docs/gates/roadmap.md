@@ -64,7 +64,7 @@ Plano detalhado (arquivos, ordem, evidências): [`../plans/2026-11-28-plano-g1.m
 3. [x] `docker-compose.test.yml` (ADR-008): `name: wagering-test`, só infra, portas/volumes próprios. → `docker compose -f docker-compose.test.yml up -d --wait`
 4. [x] `infra/localstack/init-sqs.sh`: `wager-transactions.fifo`, `wager-transactions-dlq.fifo` (redrive `maxReceiveCount=5`), `wagering-events.fifo`. → `awslocal sqs list-queues`
 5. [x] Bootstrap NestJS com Bun + `ConfigModule` com env validado por zod (falha rápida com env inválido).
-6. [ ] `HealthModule`: `/health/live` 200; `/health/ready` 200 com PG+SQS, 503 sem PG **ou** sem SQS (spec/03).
+6. [x] `HealthModule`: `/health/live` 200; `/health/ready` 200 com PG+SQS, 503 sem PG **ou** sem SQS (spec/03).
 7. [x] MikroORM config + `Migration0001Initial` executando `migrations/sql/0001_initial.{up,down}.sql` (**não reescrever o SQL**). Scripts `migration:up` / `migration:down`.
 8. [x] `test:schema` **só** contra o compose de testes (`wagering_test`:55432); aborta se `DATABASE_URL` apontar para outro banco; `psql` via `docker compose -f docker-compose.test.yml exec postgres`; env por `bun --env-file=.env.test` (fish/bash).
 9. [ ] **Evidência G1** (igual ao critério do `handoff.md`): compose de testes `up -d --wait` → `migration:up` → `test:schema` verde → `migration:down` (até zero) → `migration:up`; compose de dev `up -d --wait` → `/health/live` 200 → `/health/ready` 200 → parar PG → 503 → subir → 200; idem LocalStack.

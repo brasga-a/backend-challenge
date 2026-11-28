@@ -26,6 +26,8 @@
 - Seções *Risk/Suggest* não commitadas nas ADRs 001–007 são sugestões, não decisão (ex.: ADR-001 R4 replay antes do lock contraria `design/01`).
 - LocalStack `4.14.0` (build 2026-02-26) sobe sem token de conta; tags mais novas não testadas. Healthcheck em `/_localstack/init/ready` (`"completed": true`).
 - Imagem do Keycloak não tem `curl`: healthcheck via `/dev/tcp` do bash na porta 9000.
+- **Não use `pkill -f main.ts`**: casa com processos de outros containers da máquina (derrubou `agentes-agentes-1`, que reiniciou sozinho). Pare a app pelo PID.
+- PG/SQS recusando conexão viram `AggregateError` (IPv4+IPv6) no Bun; o health mostra o `code` do 1º erro.
 - `design/01` passos 5–6: ledger precisa ser inserido **depois** da tx (FK imediata) — R06.
 - Wallet aberta com saldo 0 começa em `version 1` sem lançamento; 1º lançamento é v2 — R15.
 
@@ -110,3 +112,10 @@
 - Correção: os horários das 3 entradas anteriores desta sessão (06:58, 07:05, 07:10) foram estimados errado; os reais são ~06:52, ~06:54 e ~06:55 BRT.
 - Commit: `feat(g1): bootstrap nest e config validada`
 - Pendências: passo 6 do plano (HealthModule).
+
+### 2026-11-28 06:59 BRT · Claude · G1 passo 6 (HealthModule)
+- Feito: `src/modules/observability/health/` (module, controller, service). `/health/live` → `{status:"ok"}` sem dependências; `/health/ready` roda PG (`orm.em.fork().getConnection().execute('select 1')`) e SQS (`GetQueueUrl` uma vez + `GetQueueAttributes` da `wager-transactions.fifo`, `SQSClient` próprio com `maxAttempts: 1`) em paralelo, timeout de 1,5 s por checagem; 503 via `ServiceUnavailableException(relatório)` (sem `@types/express`), detalhe `{status, latencyMs, error?}` por dependência.
+- Evidência (app no host, compose de testes): live 200 · ready 200 · `stop postgres` → 503 em 8 ms (`ECONNREFUSED`) · `start` → 200 na 3ª tentativa · `stop localstack` → 503 em 6 ms · `start` → 200 após ~11 s · `pause postgres localstack` → 503 em 1,5 s (`timeout expired` / `timeout após 1500 ms`) · `unpause` → 200.
+- Incidente: um `pkill -f "src/main.ts"` meu matou o processo do container `agentes-agentes-1` (outro projeto); a restart policy o trouxe de volta healthy. Reportado ao usuário.
+- Commit: `feat(g1): health live/ready`
+- Pendências: passo 7 do plano (Dockerfile + compose de dev).
