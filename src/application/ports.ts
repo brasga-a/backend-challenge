@@ -69,6 +69,17 @@ export interface Repositories {
   inbox: InboxRepository;
 }
 
+/**
+ * Relógio monotônico para medir durações (plano do G6, D7): `Clock` é relógio de parede e pode andar para trás.
+ * Fica em `application/` porque `shared/` não muda no G6.
+ */
+export interface MonotonicClock {
+  /** Segundos desde um ponto arbitrário, só para subtrair. */
+  nowSeconds(): number;
+}
+
+export const PERFORMANCE_CLOCK: MonotonicClock = { nowSeconds: () => performance.now() / 1000 };
+
 export interface TransactionRunner {
   /**
    * Transação financeira: `em.fork()` novo, READ COMMITTED, `SET LOCAL lock_timeout = '2s'` e

@@ -3,7 +3,7 @@ import { RequestValidationError } from '../../../application/errors';
 import { correlationIdOf } from '../../../http/correlation';
 import { headerValue, type HttpRequest, type HttpResponse } from '../../../http/http-types';
 import { parseOrThrow, parseUuidParam, toMoney } from '../../../http/validation';
-import { ProcessWagerTransactionUseCase } from '../application/process-wager-transaction.use-case';
+import { InstrumentedWagerProcessor } from '../application/instrumented-wager-processor';
 import { TransactionQueries } from '../application/transaction-queries';
 import { assertActsAsProvider, readScopeOf } from '../../auth/application/authorization';
 import { Roles } from '../../auth/http/auth.decorators';
@@ -21,7 +21,7 @@ export const IDEMPOTENCY_HEADER = 'Idempotency-Key';
 @Controller()
 export class WageringController {
   constructor(
-    @Inject(ProcessWagerTransactionUseCase) private readonly processWager: ProcessWagerTransactionUseCase,
+    @Inject(InstrumentedWagerProcessor) private readonly processWager: InstrumentedWagerProcessor,
     @Inject(TransactionQueries) private readonly queries: TransactionQueries,
   ) {}
 
@@ -50,7 +50,7 @@ export class WageringController {
       request: { ...input, money },
       idempotencyKey,
       correlationId,
-    });
+    }, 'http');
 
     const http = toHttpResult(result);
     res.status(http.status);

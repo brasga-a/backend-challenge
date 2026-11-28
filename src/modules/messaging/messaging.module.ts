@@ -4,7 +4,7 @@ import type { SQSClient } from '@aws-sdk/client-sqs';
 import { APP_CONFIG } from '../../config/config.module';
 import type { AppConfig } from '../../config/env.schema';
 import { createOrmConfig } from '../../database/mikro-orm.config';
-import { CLOCK, ID_GENERATOR } from '../../infrastructure/system.module';
+import { CLOCK } from '../../infrastructure/system.module';
 import {
   RECEIVE_WAIT_SECONDS,
   createConsumerSqsClient,
@@ -13,8 +13,8 @@ import {
 } from '../../infrastructure/sqs/sqs-clients';
 import type { BackgroundWorker } from '../../infrastructure/workers/worker';
 import { BACKGROUND_WORKERS, WorkersHost } from '../../infrastructure/workers/workers.host';
-import type { Clock, IdGenerator } from '../../shared/ports';
-import { ProcessWagerTransactionUseCase } from '../wagering/application/process-wager-transaction.use-case';
+import type { Clock } from '../../shared/ports';
+import { InstrumentedWagerProcessor } from '../wagering/application/instrumented-wager-processor';
 import { ResolvePendingReferenceUseCase } from '../wagering/application/resolve-pending-reference.use-case';
 import { WageringModule } from '../wagering/http/wagering.module';
 import { PendingReferenceWorker } from '../wagering/infrastructure/pending-reference.worker';
@@ -44,15 +44,14 @@ const PUBLISHER_POOL_MAX = 2;
     },
     {
       provide: BACKGROUND_WORKERS,
-      inject: [APP_CONFIG, CONSUMER_SQS, PUBLISHER_SQS, PUBLISHER_ORM, ProcessWagerTransactionUseCase, ResolvePendingReferenceUseCase, ID_GENERATOR, CLOCK],
+      inject: [APP_CONFIG, CONSUMER_SQS, PUBLISHER_SQS, PUBLISHER_ORM, InstrumentedWagerProcessor, ResolvePendingReferenceUseCase, CLOCK],
       useFactory: async (
         config: AppConfig,
         consumerSqs: SQSClient,
         publisherSqs: SQSClient,
         publisherOrm: MikroORM,
-        processWager: ProcessWagerTransactionUseCase,
+        processWager: InstrumentedWagerProcessor,
         resolvePending: ResolvePendingReferenceUseCase,
-        ids: IdGenerator,
         clock: Clock,
       ): Promise<BackgroundWorker[]> => {
         const workers: BackgroundWorker[] = [];
@@ -62,7 +61,7 @@ const PUBLISHER_POOL_MAX = 2;
             resolveQueueUrl(consumerSqs, config.SQS_WAGER_DLQ_NAME),
           ]);
           workers.push(
-            new SqsWagerConsumer(consumerSqs, processWager, ids, {
+            new SqsWagerConsumer(consumerSqs, processWager, {
               queueUrl,
               dlqUrl,
               waitTimeSeconds: RECEIVE_WAIT_SECONDS,

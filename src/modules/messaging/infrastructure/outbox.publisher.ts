@@ -148,6 +148,7 @@ export class OutboxPublisher implements BackgroundWorker {
       200,
       1_000,
       (error) => logEvent('error', 'outbox.cycle_failed', { error: describeError(error) }),
+      this.name,
     );
   }
 

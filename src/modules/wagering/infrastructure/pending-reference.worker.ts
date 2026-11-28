@@ -13,6 +13,7 @@ export class PendingReferenceWorker implements BackgroundWorker {
       intervalMs,
       intervalMs,
       (error) => logEvent('error', 'pending_worker.cycle_failed', { error: describeError(error) }),
+      'pending-reference-worker',
     );
   }
 

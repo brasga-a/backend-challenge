@@ -110,3 +110,12 @@ export class DatabaseError extends ApplicationError {
     super(`erro do banco${sqlState ? ` ${sqlState}` : ''}${constraint ? ` (${constraint})` : ''}`, { cause });
   }
 }
+
+/**
+ * `code` do envelope da ADR-010 para um erro que escapou do use case (label de métrica e campo de log; plano do
+ * G6, D8). Erro desconhecido ou de banco não classificado → `INTERNAL_INVARIANT_VIOLATION`, como no HTTP.
+ */
+export function errorCodeOf(error: unknown): string {
+  if (error instanceof ApplicationError && !(error instanceof DatabaseError)) return error.code;
+  return 'INTERNAL_INVARIANT_VIOLATION';
+}

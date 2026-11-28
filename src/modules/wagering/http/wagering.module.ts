@@ -1,4 +1,4 @@
-import { Logger, Module } from '@nestjs/common';
+import { Module } from '@nestjs/common';
 import type { TransactionRunner } from '../../../application/ports';
 import { TRANSACTION_RUNNER } from '../../../database/database.module';
 import { CLOCK, ID_GENERATOR } from '../../../infrastructure/system.module';
@@ -10,9 +10,10 @@ import type { AppConfig } from '../../../config/env.schema';
 import { referenceRetryPolicyFrom } from '../../../config/retry-policy';
 import { ResolvePendingReferenceUseCase } from '../application/resolve-pending-reference.use-case';
 import { PendingReferenceWorker } from '../infrastructure/pending-reference.worker';
+import { InstrumentedWagerProcessor } from '../application/instrumented-wager-processor';
+import { describeError, logEvent } from '../../../infrastructure/log';
+import { logWagerDecision, logWagerFailure } from '../infrastructure/wager-logging';
 import { WageringController } from './wagering.controller';
-
-const logger = new Logger('ProcessWagerTransaction');
 
 @Module({
   controllers: [WageringController],
@@ -22,14 +23,19 @@ const logger = new Logger('ProcessWagerTransaction');
       inject: [TRANSACTION_RUNNER, ID_GENERATOR, CLOCK, APP_CONFIG],
       useFactory: (runner: TransactionRunner, ids: IdGenerator, clock: Clock, config: AppConfig) =>
         new ProcessWagerTransactionUseCase(runner, ids, clock, referenceRetryPolicyFrom(config), {
-          uniqueRetry: (constraint) => logger.warn(`23505 em ${constraint}: reexecutando uma vez (ADR-004)`),
-          reversalUniqueViolation: () => logger.warn('23505 em uq_tx_single_reversal: reexecutando uma vez (ADR-007)'),
+          uniqueRetry: (constraint) => logEvent('warn', 'wager.unique_retry', { constraint }),
+          reversalUniqueViolation: () => logEvent('warn', 'wager.unique_retry', { constraint: 'uq_tx_single_reversal' }),
           failed: (transactionId, cause) =>
-            logger.error(`transação ${transactionId} gravada como FAILED: ${cause instanceof Error ? cause.message : String(cause)}`),
-          failedWriteFailed: (cause) =>
-            logger.error(`gravação de FAILED falhou: ${cause instanceof Error ? cause.message : String(cause)}`),
-          inboxDuplicate: (messageId) => logger.log(`inbox: messageId ${messageId} repetido, replay (inbox_duplicates_total)`),
+            logEvent('error', 'wager.invariant_violation', { transactionId, error: describeError(cause) }),
+          failedWriteFailed: (cause) => logEvent('error', 'wager.failed_write_failed', { error: describeError(cause) }),
+          inboxDuplicate: (messageId) => logEvent('info', 'inbox.duplicate', { messageId }),
         }),
+    },
+    {
+      provide: InstrumentedWagerProcessor,
+      inject: [ProcessWagerTransactionUseCase],
+      useFactory: (useCase: ProcessWagerTransactionUseCase) =>
+        new InstrumentedWagerProcessor(useCase, { decided: logWagerDecision, failed: logWagerFailure }),
     },
     {
       provide: ResolvePendingReferenceUseCase,
@@ -45,6 +51,6 @@ const logger = new Logger('ProcessWagerTransaction');
       useFactory: (runner: TransactionRunner) => new TransactionQueries(runner),
     },
   ],
-  exports: [ProcessWagerTransactionUseCase, ResolvePendingReferenceUseCase],
+  exports: [ProcessWagerTransactionUseCase, InstrumentedWagerProcessor, ResolvePendingReferenceUseCase],
 })
 export class WageringModule {}

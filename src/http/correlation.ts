@@ -1,3 +1,4 @@
+import { runWithLogContext } from '../infrastructure/log-context';
 import { headerValue, type HttpRequest, type HttpResponse } from './http-types';
 
 export const CORRELATION_HEADER = 'X-Correlation-Id';
@@ -10,7 +11,8 @@ export function correlationMiddleware(req: HttpRequest, res: HttpResponse, next:
   const id = incoming !== undefined && SAFE_ID.test(incoming) ? incoming : Bun.randomUUIDv7();
   req.correlationId = id;
   res.setHeader(CORRELATION_HEADER, id);
-  next();
+  // todo log deste request herda o correlationId (design/03; plano do G6, passo 1)
+  runWithLogContext({ correlationId: id }, next);
 }
 
 export function correlationIdOf(req: HttpRequest): string {

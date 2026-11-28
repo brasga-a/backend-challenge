@@ -123,3 +123,9 @@
 - Evidência: `bun test test/unit/env-schema-g6.test.ts test/unit/metrics-parser.test.ts` → 8 pass; `typecheck` e `typecheck:tests` OK.
 - Commit: `chore(g6): env e helpers de observabilidade`
 - Pendências: passos 1–5.
+
+### 2026-11-28 15:55 BRT · Claude · G6 passo 1 (G6.1)
+- Feito: pino direto (`src/infrastructure/log.ts`): `level` em texto, `time` ISO, `pid`, `instanceId`, contexto por `AsyncLocalStorage` (`log-context.ts`), `redact` dos campos de D3, escrita síncrona (stdout até info, stderr de warn para cima). `PinoNestLogger` no lugar do Logger do Nest; `error.filter` e `wagering.module` sem template string. Middleware de correlação abre o contexto; `AuthGuard` acrescenta `providerId`; consumer abre contexto por mensagem e usa o `messageId` como `correlationId` (design/03; antes era id novo); workers ganham `correlationId` por ciclo. `InstrumentedWagerProcessor` (application) mede a duração e escreve `wager.decided`/`wager.failed`; controller e consumer passam por ele. Porta `MonotonicClock` e `errorCodeOf` na `application/`.
+- Evidência: `bun run test:unit` → 395 pass; `test/integration/logging.test.ts` 4 pass (sem token, `Bearer` ou valores no stdout/stderr; `correlationId` do header e da fila); `bun run test:integration` → 125 pass; typecheck, typecheck:tests e check:domain-purity OK.
+- Commit: `feat(g6): logs pino com contexto e redação`
+- Pendências: passos 2–5.

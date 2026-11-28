@@ -8,8 +8,8 @@ import {
 } from '@aws-sdk/client-sqs';
 import { describeError, logEvent } from '../../../infrastructure/log';
 import type { BackgroundWorker } from '../../../infrastructure/workers/worker';
-import type { IdGenerator } from '../../../shared/ports';
-import type { ProcessWagerTransactionUseCase } from '../../wagering/application/process-wager-transaction.use-case';
+import { addLogContext, runWithLogContext } from '../../../infrastructure/log-context';
+import type { InstrumentedWagerProcessor } from '../../wagering/application/instrumented-wager-processor';
 import { type ConsumerAction, type ConsumerAttempt, classifyConsumerOutcome } from '../application/consumer-outcome';
 import { parseWagerMessage } from '../application/wager-message';
 
@@ -47,8 +47,7 @@ export class SqsWagerConsumer implements BackgroundWorker {
 
   constructor(
     private readonly sqs: SQSClient,
-    private readonly useCase: ProcessWagerTransactionUseCase,
-    private readonly ids: IdGenerator,
+    private readonly useCase: InstrumentedWagerProcessor,
     private readonly options: SqsWagerConsumerOptions,
   ) {}
 
@@ -117,7 +116,8 @@ export class SqsWagerConsumer implements BackgroundWorker {
       for (let group = queue.shift(); group !== undefined; group = queue.shift()) {
         for (const message of group) {
           if (!this.running && this.isAbandoned(message)) continue;
-          await this.handle(message);
+          // um contexto de log por mensagem (design/03): correlationId = messageId do corpo, se houver
+          await runWithLogContext({ correlationId: message.MessageId, worker: this.name }, () => this.handle(message));
         }
       }
     });
@@ -140,14 +140,20 @@ export class SqsWagerConsumer implements BackgroundWorker {
       const { messageId, idempotencyKey, request } = parsed.message;
       // canal interno confiável (ADR-011 D10): sem autenticação por mensagem, mas o providerId é sempre logado
       context = { ...context, messageId, providerId: request.providerId, idempotencyKey, walletId: request.walletId };
+      // design/03: sem header de correlação na fila, o correlationId é o messageId
+      addLogContext({ correlationId: messageId, messageId, providerId: request.providerId, walletId: request.walletId });
       try {
-        const result = await this.useCase.execute({
-          request,
-          idempotencyKey,
-          correlationId: this.ids.next(),
-          causationId: messageId,
-          inbox: { consumerName: WAGER_CONSUMER_NAME, messageId },
-        });
+        const result = await this.useCase.execute(
+          {
+            request,
+            idempotencyKey,
+            correlationId: messageId,
+            causationId: messageId,
+            inbox: { consumerName: WAGER_CONSUMER_NAME, messageId },
+          },
+          'sqs',
+        );
+        addLogContext({ transactionId: result.transaction.id });
         attempt = { kind: 'result', result };
         context = { ...context, transactionId: result.transaction.id, status: result.transaction.status, replay: result.idempotentReplay };
         if (this.options.crashAfterCommitBeforeAck) {
