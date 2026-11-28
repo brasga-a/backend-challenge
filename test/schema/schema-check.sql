@@ -28,8 +28,8 @@ SELECT pg_temp.expect_fail($$INSERT INTO wallets VALUES ('00000000-0000-0000-000
 SELECT pg_temp.expect_fail($$INSERT INTO wallets VALUES ('00000000-0000-0000-0000-00000000000c','00000000-0000-0000-0000-0000000000c1','brl',0,1,now(),now())$$, '23514');
 
 -- transação BET processada
-INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,status,result_balance_amount,processed_at)
-VALUES ('00000000-0000-0000-0000-0000000000f1','provider-a','tx-1','provider-a:tx-1',repeat('a',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','BET',25.00,'BRL','PROCESSED',75.00,now());
+INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,status,result_balance_amount,result_balance_currency,processed_at)
+VALUES ('00000000-0000-0000-0000-0000000000f1','provider-a','tx-1','provider-a:tx-1',repeat('a',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','BET',25.00,'BRL','PROCESSED',75.00,'BRL',now());
 
 -- idempotency key duplicada
 SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,status,processed_at)
@@ -63,8 +63,8 @@ SELECT pg_temp.expect_fail($$INSERT INTO wallet_ledger_entries VALUES (gen_rando
 -- 2º lançamento para a mesma transação
 SELECT pg_temp.expect_fail($$INSERT INTO wallet_ledger_entries VALUES (gen_random_uuid(),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000f1',3,'DEBIT',25.00,'BRL',75.00,50.00,now())$$, '23505');
 -- versão de wallet repetida (lost update)
-INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,status,result_balance_amount,processed_at)
-VALUES ('00000000-0000-0000-0000-0000000000f2','provider-a','tx-7','k7',repeat('c',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','BET',10.00,'BRL','PROCESSED',65.00,now());
+INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,status,result_balance_amount,result_balance_currency,processed_at)
+VALUES ('00000000-0000-0000-0000-0000000000f2','provider-a','tx-7','k7',repeat('c',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','BET',10.00,'BRL','PROCESSED',65.00,'BRL',now());
 SELECT pg_temp.expect_fail($$INSERT INTO wallet_ledger_entries VALUES (gen_random_uuid(),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000f2',2,'DEBIT',10.00,'BRL',75.00,65.00,now())$$, '23505');
 -- moeda do lançamento diferente da wallet
 SELECT pg_temp.expect_fail($$INSERT INTO wallet_ledger_entries VALUES (gen_random_uuid(),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000f2',3,'DEBIT',10.00,'USD',75.00,65.00,now())$$, '23503');
@@ -74,10 +74,10 @@ SELECT pg_temp.expect_fail($$DELETE FROM wallet_ledger_entries$$, '42501');
 SELECT pg_temp.expect_fail($$TRUNCATE wallet_ledger_entries CASCADE$$, '42501');
 
 -- reversão única por referência
-INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,reference_transaction_id,status,result_balance_amount,processed_at)
-VALUES (gen_random_uuid(),'provider-a','tx-8','k8',repeat('d',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','REFUND',25.00,'BRL','tx-1','00000000-0000-0000-0000-0000000000f1','PROCESSED',90.00,now());
-SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,reference_transaction_id,status,result_balance_amount,processed_at)
-  VALUES (gen_random_uuid(),'provider-a','tx-9','k9',repeat('d',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','ROLLBACK',25.00,'BRL','tx-1','00000000-0000-0000-0000-0000000000f1','PROCESSED',115.00,now())$$, '23505');
+INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,reference_transaction_id,status,result_balance_amount,result_balance_currency,processed_at)
+VALUES (gen_random_uuid(),'provider-a','tx-8','k8',repeat('d',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','REFUND',25.00,'BRL','tx-1','00000000-0000-0000-0000-0000000000f1','PROCESSED',90.00,'BRL',now());
+SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,reference_transaction_id,status,result_balance_amount,result_balance_currency,processed_at)
+  VALUES (gen_random_uuid(),'provider-a','tx-9','k9',repeat('d',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','ROLLBACK',25.00,'BRL','tx-1','00000000-0000-0000-0000-0000000000f1','PROCESSED',115.00,'BRL',now())$$, '23505');
 
 -- PENDING_REFERENCE pode evoluir e depois congelar
 INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,status,next_attempt_at)
@@ -86,6 +86,13 @@ SELECT pg_temp.expect_fail($$UPDATE wager_transactions SET next_attempt_at = NUL
 UPDATE wager_transactions SET attempts = 1, next_attempt_at = now() + interval '2 s' WHERE id='00000000-0000-0000-0000-0000000000f3';
 UPDATE wager_transactions SET status='REJECTED', failure_code='REFERENCE_NOT_FOUND' WHERE id='00000000-0000-0000-0000-0000000000f3';
 SELECT pg_temp.expect_fail($$UPDATE wager_transactions SET attempts = 2 WHERE id='00000000-0000-0000-0000-0000000000f3'$$, '23514');
+
+-- 0002: reversão PROCESSED sem reference_transaction_id (o índice único não compara NULL; ADR-007 R3)
+SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,status,result_balance_amount,result_balance_currency,processed_at)
+  VALUES (gen_random_uuid(),'provider-a','tx-11','k11',repeat('d',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','REFUND',25.00,'BRL','tx-1','PROCESSED',90.00,'BRL',now())$$, '23514');
+-- 0002: saldo observado sem moeda
+SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,status,result_balance_amount,processed_at)
+  VALUES (gen_random_uuid(),'provider-a','tx-12','k12',repeat('b',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','BET',1.00,'BRL','PROCESSED',99.00,now())$$, '23514');
 
 -- inbox duplicada
 INSERT INTO inbox_messages (consumer_name, message_id, payload_hash) VALUES ('c','m1',repeat('a',64));

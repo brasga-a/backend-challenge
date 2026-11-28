@@ -1,6 +1,7 @@
 import { Migrator } from '@mikro-orm/migrations';
 import { defineConfig, type Options } from '@mikro-orm/postgresql';
 import { Migration0001Initial } from '../../migrations/Migration0001Initial';
+import { Migration0002ResultBalanceCurrency } from '../../migrations/Migration0002ResultBalanceCurrency';
 
 /**
  * Timeouts curtos de conexão: com o PostgreSQL fora, o pool do knex esperaria 60 s
@@ -16,7 +17,10 @@ export function createOrmConfig(databaseUrl: string): Options {
     discovery: { warnWhenNoEntities: false },
     extensions: [Migrator],
     migrations: {
-      migrationsList: [{ name: 'Migration0001Initial', class: Migration0001Initial }],
+      migrationsList: [
+        { name: 'Migration0001Initial', class: Migration0001Initial },
+        { name: 'Migration0002ResultBalanceCurrency', class: Migration0002ResultBalanceCurrency },
+      ],
       tableName: 'mikro_orm_migrations',
       transactional: true,
       allOrNothing: true,
