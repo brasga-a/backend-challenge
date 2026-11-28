@@ -1,0 +1,53 @@
+/** Um worker de fundo (consumer, publisher, pending worker): sobe no boot e para no shutdown. */
+export interface BackgroundWorker {
+  readonly name: string;
+  start(): Promise<void>;
+  /** Para de buscar trabalho e espera o lote em curso (ADR-011 § Shutdown). */
+  stop(): Promise<void>;
+}
+
+/** Laço com intervalo variável e parada cooperativa: `tick` devolve se achou trabalho. */
+export class PollingLoop {
+  private running = false;
+  private loop: Promise<void> | undefined;
+  private wake: (() => void) | undefined;
+
+  constructor(
+    private readonly tick: () => Promise<boolean>,
+    private readonly busyDelayMs: number,
+    private readonly idleDelayMs: number,
+    private readonly onError: (error: unknown) => void,
+  ) {}
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.loop = this.run();
+  }
+
+  async stop(): Promise<void> {
+    this.running = false;
+    this.wake?.();
+    await this.loop;
+  }
+
+  private async run(): Promise<void> {
+    while (this.running) {
+      let found = false;
+      try {
+        found = await this.tick();
+      } catch (error) {
+        this.onError(error);
+      }
+      if (!this.running) break;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, found ? this.busyDelayMs : this.idleDelayMs);
+        this.wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      this.wake = undefined;
+    }
+  }
+}

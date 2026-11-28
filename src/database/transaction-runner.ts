@@ -2,6 +2,7 @@ import { DriverException, type MikroORM } from '@mikro-orm/postgresql';
 import type { EntityManager } from '@mikro-orm/postgresql';
 import { ApplicationError, DatabaseError, LockTimeoutError, TransientError } from '../application/errors';
 import type { Repositories, TransactionRunner } from '../application/ports';
+import { MikroOrmInboxRepository } from '../modules/messaging/infrastructure/inbox.repository';
 import { MikroOrmOutboxRepository } from '../modules/messaging/infrastructure/outbox.repository';
 import { MikroOrmWagerTransactionRepository } from '../modules/wagering/infrastructure/wager-transaction.repository';
 import { MikroOrmLedgerRepository, MikroOrmWalletRepository } from '../modules/wallet/infrastructure/wallet.repository';
@@ -16,6 +17,7 @@ export function repositoriesFor(em: EntityManager): Repositories {
     ledger: new MikroOrmLedgerRepository(em),
     transactions: new MikroOrmWagerTransactionRepository(em),
     outbox: new MikroOrmOutboxRepository(em),
+    inbox: new MikroOrmInboxRepository(em),
   };
 }
 

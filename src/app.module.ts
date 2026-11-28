@@ -2,11 +2,12 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from './config/config.module';
 import { DatabaseModule } from './database/database.module';
 import { SystemModule } from './infrastructure/system.module';
+import { MessagingModule } from './modules/messaging/messaging.module';
 import { HealthModule } from './modules/observability/health/health.module';
 import { WageringModule } from './modules/wagering/http/wagering.module';
 import { WalletModule } from './modules/wallet/http/wallet.module';
 
 @Module({
-  imports: [ConfigModule, DatabaseModule, SystemModule, HealthModule, WalletModule, WageringModule],
+  imports: [ConfigModule, DatabaseModule, SystemModule, HealthModule, WalletModule, WageringModule, MessagingModule],
 })
 export class AppModule {}

@@ -1,0 +1,106 @@
+import { Inject, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { MikroORM } from '@mikro-orm/postgresql';
+import type { SQSClient } from '@aws-sdk/client-sqs';
+import { APP_CONFIG } from '../../config/config.module';
+import type { AppConfig } from '../../config/env.schema';
+import { createOrmConfig } from '../../database/mikro-orm.config';
+import { CLOCK, ID_GENERATOR } from '../../infrastructure/system.module';
+import {
+  RECEIVE_WAIT_SECONDS,
+  createConsumerSqsClient,
+  createPublisherSqsClient,
+  resolveQueueUrl,
+} from '../../infrastructure/sqs/sqs-clients';
+import type { BackgroundWorker } from '../../infrastructure/workers/worker';
+import { BACKGROUND_WORKERS, WorkersHost } from '../../infrastructure/workers/workers.host';
+import type { Clock, IdGenerator } from '../../shared/ports';
+import { ProcessWagerTransactionUseCase } from '../wagering/application/process-wager-transaction.use-case';
+import { ResolvePendingReferenceUseCase } from '../wagering/application/resolve-pending-reference.use-case';
+import { WageringModule } from '../wagering/http/wagering.module';
+import { PendingReferenceWorker } from '../wagering/infrastructure/pending-reference.worker';
+import { MikroOrmOutboxStore, OutboxPublisher } from './infrastructure/outbox.publisher';
+import { SqsWagerConsumer } from './infrastructure/sqs-wager.consumer';
+
+const CONSUMER_SQS = Symbol('CONSUMER_SQS');
+const PUBLISHER_SQS = Symbol('PUBLISHER_SQS');
+const PUBLISHER_ORM = Symbol('PUBLISHER_ORM');
+
+/** Pool pequeno e dedicado do publisher (ADR-005): não disputa conexões com o fluxo financeiro. */
+const PUBLISHER_POOL_MAX = 2;
+
+/** Workers de fundo (design/02 § Processos e flags). A ordem da lista é a ordem de parada: consumer primeiro. */
+@Module({
+  imports: [WageringModule],
+  providers: [
+    { provide: CONSUMER_SQS, inject: [APP_CONFIG], useFactory: (config: AppConfig) => createConsumerSqsClient(config) },
+    { provide: PUBLISHER_SQS, inject: [APP_CONFIG], useFactory: (config: AppConfig) => createPublisherSqsClient(config) },
+    {
+      provide: PUBLISHER_ORM,
+      inject: [APP_CONFIG],
+      useFactory: (config: AppConfig): Promise<MikroORM> => {
+        const base = createOrmConfig(config.DATABASE_URL);
+        return MikroORM.init({ ...base, pool: { ...base.pool, min: 0, max: PUBLISHER_POOL_MAX }, connect: false });
+      },
+    },
+    {
+      provide: BACKGROUND_WORKERS,
+      inject: [APP_CONFIG, CONSUMER_SQS, PUBLISHER_SQS, PUBLISHER_ORM, ProcessWagerTransactionUseCase, ResolvePendingReferenceUseCase, ID_GENERATOR, CLOCK],
+      useFactory: async (
+        config: AppConfig,
+        consumerSqs: SQSClient,
+        publisherSqs: SQSClient,
+        publisherOrm: MikroORM,
+        processWager: ProcessWagerTransactionUseCase,
+        resolvePending: ResolvePendingReferenceUseCase,
+        ids: IdGenerator,
+        clock: Clock,
+      ): Promise<BackgroundWorker[]> => {
+        const workers: BackgroundWorker[] = [];
+        if (config.CONSUMER_ENABLED) {
+          const [queueUrl, dlqUrl] = await Promise.all([
+            resolveQueueUrl(consumerSqs, config.SQS_WAGER_QUEUE_NAME),
+            resolveQueueUrl(consumerSqs, config.SQS_WAGER_DLQ_NAME),
+          ]);
+          workers.push(
+            new SqsWagerConsumer(consumerSqs, processWager, ids, {
+              queueUrl,
+              dlqUrl,
+              waitTimeSeconds: RECEIVE_WAIT_SECONDS,
+              maxRetryDelaySeconds: config.SQS_RETRY_MAX_DELAY_S,
+              shutdownGraceMs: config.SHUTDOWN_GRACE_MS,
+              maxParallelGroups: 8,
+              crashAfterCommitBeforeAck: config.FAULT_INJECT === 'crash_after_commit_before_ack',
+            }),
+          );
+        }
+        if (config.OUTBOX_ENABLED) {
+          workers.push(
+            new OutboxPublisher(new MikroOrmOutboxStore(publisherOrm), publisherSqs, clock, {
+              crashAfterPublishBeforeMark: config.FAULT_INJECT === 'crash_after_publish_before_mark',
+              resolveQueueUrl: () => resolveQueueUrl(publisherSqs, config.SQS_EVENTS_QUEUE_NAME),
+            }),
+          );
+        }
+        if (config.PENDING_WORKER_ENABLED) {
+          workers.push(new PendingReferenceWorker(resolvePending, config.PENDING_WORKER_INTERVAL_MS));
+        }
+        return workers;
+      },
+    },
+    WorkersHost,
+  ],
+})
+export class MessagingModule implements OnApplicationShutdown {
+  constructor(
+    @Inject(PUBLISHER_ORM) private readonly publisherOrm: MikroORM,
+    @Inject(CONSUMER_SQS) private readonly consumerSqs: SQSClient,
+    @Inject(PUBLISHER_SQS) private readonly publisherSqs: SQSClient,
+  ) {}
+
+  /** Depois do `beforeApplicationShutdown` dos workers: só fecha recursos. */
+  async onApplicationShutdown(): Promise<void> {
+    this.consumerSqs.destroy();
+    this.publisherSqs.destroy();
+    await this.publisherOrm.close(true);
+  }
+}

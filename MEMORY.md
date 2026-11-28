@@ -19,6 +19,8 @@
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
 ## Aprendizados e armadilhas
+- Teste de reentrega pela fila: o FIFO descarta o mesmo `MessageDeduplicationId` por 5 min; reenvie com `dedupId` diferente (`sendWagerMessage(..., { dedupId })`) para simular a reentrega tardia do mesmo `messageId`.
+- `bun run test:integration` não passa `--timeout`: testes de mensageria que esperam visibilidade/redrive declaram o timeout no próprio `test(...)`.
 - Pool de 10 com `acquireTimeoutMillis` 1500: 200 requests simultâneos podem dar 503 TRANSIENT por espera de conexão; testes de concorrência reenviam com a mesma key (contrato ADR-010).
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
 
@@ -134,3 +136,10 @@
 - Evidência: só documentação.
 - Commit: não commitado (aguarda aprovação)
 - Pendências: aprovação do plano; roadmap G4 continua `[ ]`.
+
+### 2026-11-28 12:20 BRT · Claude · G4 passos 0–2 (G4.1 + G4.2)
+- Feito: aprovação D1–D12 registrada no handoff e no plano (commit `docs(g4): plano aprovado e handoff do G4`). Env de tempo só em teste (D3) com `superRefine`; flags de papel honradas (`HTTP_ENABLED=false` → `app.init()` + linha `ready` no stdout); clientes SQS do consumer (timeout > long poll) e do publisher (`maxAttempts 1`, 5 s); `WorkersHost` para os workers no `beforeApplicationShutdown`. Inbox no use case depois do lock (hash de envelope em `messaging/application/envelope-hash.ts`); schema strict da mensagem reaproveitando os campos do HTTP (`wagering/application/wager-request.schema.ts`); `classifyConsumerOutcome` puro; `SqsWagerConsumer` (lote por vez, grupos em paralelo, DLQ explícita só apaga depois do SendMessage, retry por visibilidade). O código do publisher e do worker de pendências entrou junto (o `MessagingModule` liga os três), mas só é testado nos passos 4 e 5.
+- Evidência: `bun run test:unit` → 335 pass; `test/integration/consumer-inbox.test.ts` 4 pass, `boot-flags.test.ts` 3 pass, `consumer-errors.test.ts` 8 pass (inclui transitório → 5 recebimentos → DLQ do redrive, e falha no envio à DLQ → não apaga); suíte do G3 44 pass sem mudança; `typecheck`, `typecheck:tests`, `check:domain-purity` OK.
+- Commit: `feat(g4): consumer sqs com inbox, classificação de erro e dlq`
+- Pendências: passos 3–8.
+

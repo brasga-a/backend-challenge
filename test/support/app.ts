@@ -5,7 +5,32 @@ export interface RunningApp {
   baseUrl: string;
   proc: Subprocess<'ignore', 'pipe', 'pipe'>;
   output: () => string;
+  /** Linhas JSON do stdout/stderr (log estruturado da app) com o `msg` pedido. */
+  events: (msg: string) => Record<string, unknown>[];
   stop: () => Promise<void>;
+  /** Mata com o sinal pedido e espera a saída (SIGKILL simula crash; SIGTERM o shutdown gracioso). */
+  kill: (signal: 'SIGKILL' | 'SIGTERM') => Promise<number | null>;
+}
+
+export interface StartOptions {
+  /** `http` espera /health/ready 200; `stdout` espera a linha `ready` (HTTP_ENABLED=false, plano do G4 D6); `none` não espera. */
+  ready?: 'http' | 'stdout' | 'none';
+  /** compat. com o G3 */
+  waitReady?: boolean;
+}
+
+export function parseEvents(log: string, msg: string): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (const line of log.split('\n')) {
+    if (!line.startsWith('{')) continue;
+    try {
+      const parsed = JSON.parse(line) as Record<string, unknown>;
+      if (parsed['msg'] === msg) out.push(parsed);
+    } catch {
+      // linha que não é JSON completo
+    }
+  }
+  return out;
 }
 
 /**
@@ -27,7 +52,8 @@ async function freePort(): Promise<number> {
  * Sobe a app sob teste no host (ADR-008): mesmo env do preload (já sobrescrito pelo .env.test e com as filas
  * da execução), porta livre e overrides do teste. Espera o /health/ready. Pare sempre pelo PID (`stop`).
  */
-export async function startApp(overrides: Record<string, string> = {}, { waitReady = true } = {}): Promise<RunningApp> {
+export async function startApp(overrides: Record<string, string> = {}, options: StartOptions = {}): Promise<RunningApp> {
+  const ready = options.ready ?? (options.waitReady === false ? 'none' : 'http');
   const port = await freePort();
   const proc = Bun.spawn(['bun', 'src/main.ts'], {
     env: { ...inheritedEnv(), PORT: String(port), ...overrides },
@@ -47,20 +73,26 @@ export async function startApp(overrides: Record<string, string> = {}, { waitRea
     baseUrl,
     proc,
     output: () => log,
+    events: (msg) => parseEvents(log, msg),
     stop: async () => {
-      if (proc.exitCode === null) proc.kill('SIGTERM');
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGTERM');
       await proc.exited;
     },
+    kill: async (signal) => {
+      if (proc.exitCode === null && proc.signalCode === null) proc.kill(signal);
+      return proc.exited;
+    },
   };
-  if (waitReady) {
+  if (ready !== 'none') {
     try {
       await pollUntil(
         async () => {
           if (proc.exitCode !== null) throw new Error(`app saiu com ${proc.exitCode}`);
+          if (ready === 'stdout') return parseEvents(log, 'ready').length > 0 ? true : undefined;
           const res = await fetch(`${baseUrl}/health/ready`);
-          return res.status === 200 ? true : undefined;
+          return res.status === 200 && parseEvents(log, 'ready').length > 0 ? true : undefined;
         },
-        { timeoutMs: 20_000, what: 'app pronta (/health/ready 200)' },
+        { timeoutMs: 20_000, what: `app pronta (${ready})` },
       );
     } catch (error) {
       await app.stop();

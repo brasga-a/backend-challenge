@@ -9,6 +9,8 @@ import { classifyPersistenceError } from '../../../application/persistence-error
 import type { Repositories, TransactionRunner } from '../../../application/ports';
 import type { Money } from '../../../shared/money';
 import type { Clock, IdGenerator } from '../../../shared/ports';
+import { computeEnvelopeHash } from '../../messaging/application/envelope-hash';
+import { InboxMessage } from '../../messaging/domain/inbox-message';
 import { OutboxMessage } from '../../messaging/domain/outbox-message';
 import { FailureCode } from '../domain/failure-code';
 import { ReferenceRetryPolicy } from '../domain/reference-retry-policy';
@@ -36,6 +38,8 @@ export interface ProcessWagerCommand {
   idempotencyKey: string;
   correlationId: string;
   causationId?: string | undefined;
+  /** Entrada pela fila (ADR-004 Decision 1): deduplica por `(consumerName, messageId)` na mesma transação. */
+  inbox?: { consumerName: string; messageId: string } | undefined;
 }
 
 /** Observação opcional (log/métrica na borda); o use case não depende de logger. */
@@ -44,15 +48,24 @@ export interface ProcessWagerObserver {
   reversalUniqueViolation?(): void;
   failed?(transactionId: string, cause: unknown): void;
   failedWriteFailed?(cause: unknown): void;
+  /** Mesmo `messageId` com o mesmo hash de envelope: replay pela inbox (métrica `inbox_duplicates_total` no G6). */
+  inboxDuplicate?(messageId: string): void;
+}
+
+interface Hashes {
+  payloadHash: string;
+  /** Só quando há inbox. */
+  envelopeHash: string | undefined;
 }
 
 type AttemptOutcome = { type: 'DONE'; result: WagerResult } | { type: 'RETRY'; error: unknown };
 
 /**
- * design/01 § ProcessWagerTransactionUseCase (sem o ramo da inbox, que é G4).
+ * design/01 § ProcessWagerTransactionUseCase. Entrada única para HTTP e SQS.
  *
  * Numa transação financeira (fork novo, lock_timeout 2s, statement_timeout 5s):
  *   1. wallet FOR UPDATE (primeira leitura) → ausente: WALLET_NOT_FOUND, nada persiste;
+ *   1b. se veio da fila: inbox sob o lock, com hash de envelope (ADR-004 Decision 1);
  *   2. idempotência sob o lock (ADR-004 Decision 5);
  *   3. referência + alreadyReversed → settleWager (puro);
  *   4. INSERT tx → INSERT ledger → UPDATE wallet WHERE version → INSERT outbox.
@@ -68,22 +81,27 @@ export class ProcessWagerTransactionUseCase {
   ) {}
 
   async execute(cmd: ProcessWagerCommand): Promise<WagerResult> {
-    const payloadHash = computeWagerPayloadHash({ ...cmd.request, money: cmd.request.money.toJSON() });
+    const business = { ...cmd.request, money: cmd.request.money.toJSON() };
+    const hashes: Hashes = {
+      payloadHash: computeWagerPayloadHash(business),
+      envelopeHash: cmd.inbox ? computeEnvelopeHash(cmd.idempotencyKey, business) : undefined,
+    };
 
-    const first = await this.attempt(cmd, payloadHash);
+    const first = await this.attempt(cmd, hashes);
     if (first.type === 'DONE') return first.result;
 
     // uma única reexecução, em fork novo, recalculando tudo (ADR-004 Decision 6; ADR-007)
-    const second = await this.attempt(cmd, payloadHash);
+    const second = await this.attempt(cmd, hashes);
     if (second.type === 'DONE') return second.result;
     throw new TransientError('violação de unicidade repetida após a reexecução', second.error);
   }
 
-  private async attempt(cmd: ProcessWagerCommand, payloadHash: string): Promise<AttemptOutcome> {
+  private async attempt(cmd: ProcessWagerCommand, hashes: Hashes): Promise<AttemptOutcome> {
+    const { payloadHash } = hashes;
     // construída fora da transação: validação pura, sem I/O; id novo a cada tentativa
     const candidate = this.newTransaction(cmd, payloadHash);
     try {
-      const result = await this.runner.financial((repos) => this.process(repos, cmd, payloadHash, candidate));
+      const result = await this.runner.financial((repos) => this.process(repos, cmd, hashes, candidate));
       return { type: 'DONE', result };
     } catch (error) {
       const action = classifyPersistenceError(error);
@@ -109,19 +127,48 @@ export class ProcessWagerTransactionUseCase {
   private async process(
     repos: Repositories,
     cmd: ProcessWagerCommand,
-    payloadHash: string,
+    hashes: Hashes,
     tx: WagerTransaction,
   ): Promise<WagerResult> {
     const { request } = cmd;
+    const { payloadHash } = hashes;
     const wallet = await repos.wallets.lockById(request.walletId);
     if (!wallet) throw new WalletNotFoundError(request.walletId);
+
+    // 1b. inbox sob o lock da wallet (ADR-004 Decision 1; design/01 passo 2)
+    const inbox = cmd.inbox;
+    if (inbox) {
+      const envelopeHash = hashes.envelopeHash;
+      if (envelopeHash === undefined) throw new InvariantViolationError('hash de envelope ausente com inbox');
+      const inserted = await repos.inbox.insertIfAbsent(
+        InboxMessage.receive({ ...inbox, payloadHash: envelopeHash, receivedAt: this.clock.now() }),
+      );
+      if (!inserted) {
+        const stored = await repos.inbox.findHash(inbox.consumerName, inbox.messageId);
+        if (stored !== envelopeHash) {
+          throw new IdempotencyConflictError(`messageId ${inbox.messageId} já recebido com outro conteúdo ou outra key`);
+        }
+        const previous = await repos.transactions.findByKey(request.providerId, cmd.idempotencyKey);
+        if (!previous) {
+          throw new InvariantViolationError(`inbox ${inbox.messageId} existe com o mesmo hash, mas a transação não`);
+        }
+        this.observer.inboxDuplicate?.(inbox.messageId);
+        return { transaction: previous, idempotentReplay: true };
+      }
+    }
+    const markInbox = async () => {
+      if (inbox) await repos.inbox.markProcessed(inbox.consumerName, inbox.messageId, this.clock.now());
+    };
 
     // sequencial: uma conexão por transação
     const byKey = await repos.transactions.findByKey(request.providerId, cmd.idempotencyKey);
     const byExt = await repos.transactions.findByExternal(request.providerId, request.externalTransactionId);
     const idem = classifyIdempotency(byKey, byExt, payloadHash);
     if (idem.type === 'CONFLICT') throw new IdempotencyConflictError(idem.reason);
-    if (idem.type === 'REPLAY') return { transaction: idem.tx, idempotentReplay: true };
+    if (idem.type === 'REPLAY') {
+      await markInbox(); // replay por messageId novo também grava processed_at (ADR-004 Decision 1)
+      return { transaction: idem.tx, idempotentReplay: true };
+    }
 
     const reference =
       request.referenceExternalTransactionId === undefined
@@ -149,6 +196,7 @@ export class ProcessWagerTransactionUseCase {
       await repos.wallets.updateBalance(wallet, expectedVersion);
     }
     await repos.outbox.insertMany(outcome.events.map((event) => OutboxMessage.enqueue(event)));
+    await markInbox();
     return { transaction: tx, idempotentReplay: false };
   }
 

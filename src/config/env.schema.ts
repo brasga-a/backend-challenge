@@ -12,6 +12,25 @@ export const FAULT_INJECT_POINTS = [
   'fail_before_commit',
 ] as const;
 
+/**
+ * Tempos que só os testes podem encurtar (plano do G4, D3). Fora de NODE_ENV=test o valor precisa ser o padrão
+ * das ADRs: ADR-011 (shutdown 20 s, teto de 60 s no backoff de visibilidade) e ADR-009 (1 s → 5 min, 12 tentativas
+ * ou 1 h, worker a cada 1 s).
+ */
+export const TEST_ONLY_TIMINGS = {
+  SHUTDOWN_GRACE_MS: 20_000,
+  SQS_RETRY_MAX_DELAY_S: 60,
+  PENDING_BASE_DELAY_MS: 1_000,
+  PENDING_MAX_DELAY_MS: 300_000,
+  PENDING_MAX_ATTEMPTS: 12,
+  PENDING_TTL_MS: 3_600_000,
+  PENDING_WORKER_INTERVAL_MS: 1_000,
+} as const;
+
+type TimingKey = keyof typeof TEST_ONLY_TIMINGS;
+
+const timing = (key: TimingKey, min = 1) => z.coerce.number().int().min(min).default(TEST_ONLY_TIMINGS[key]);
+
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(['development', 'test', 'production']),
@@ -30,10 +49,25 @@ export const envSchema = z
     OUTBOX_ENABLED: booleanFlag,
     PENDING_WORKER_ENABLED: booleanFlag,
     FAULT_INJECT: z.enum(FAULT_INJECT_POINTS).optional(),
+    SHUTDOWN_GRACE_MS: timing('SHUTDOWN_GRACE_MS', 0),
+    SQS_RETRY_MAX_DELAY_S: timing('SQS_RETRY_MAX_DELAY_S'),
+    PENDING_BASE_DELAY_MS: timing('PENDING_BASE_DELAY_MS'),
+    PENDING_MAX_DELAY_MS: timing('PENDING_MAX_DELAY_MS'),
+    PENDING_MAX_ATTEMPTS: timing('PENDING_MAX_ATTEMPTS'),
+    PENDING_TTL_MS: timing('PENDING_TTL_MS'),
+    PENDING_WORKER_INTERVAL_MS: timing('PENDING_WORKER_INTERVAL_MS'),
   })
   .refine((env) => env.FAULT_INJECT === undefined || env.NODE_ENV === 'test', {
     path: ['FAULT_INJECT'],
     message: 'FAULT_INJECT só é permitido com NODE_ENV=test',
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV === 'test') return;
+    for (const key of Object.keys(TEST_ONLY_TIMINGS) as TimingKey[]) {
+      if (env[key] !== TEST_ONLY_TIMINGS[key]) {
+        ctx.addIssue({ code: 'custom', path: [key], message: `${key} só pode mudar com NODE_ENV=test (padrão ${TEST_ONLY_TIMINGS[key]})` });
+      }
+    }
   });
 
 export type AppConfig = z.infer<typeof envSchema>;

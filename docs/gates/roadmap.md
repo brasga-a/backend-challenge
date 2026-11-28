@@ -89,8 +89,8 @@ Pré-requisitos R03–R08 e R15 **decididos e documentados** no F1 (ADR-001/002/
 ## G4 — Mensageria e falhas
 Pré-requisitos R09–R13 **decididos e documentados** no F2: ADR-004 (inbox), ADR-011 (destino por falha/DLQ/shutdown), ADR-005 (publisher por entrada, lote 10), ADR-009 (lease/TTL), spec/04 (eventos v1).
 
-1. [ ] Consumer SQS chamando o **mesmo** use case; inbox na mesma tx; ack só pós-commit.
-2. [ ] Classificação de erro: negócio / transitório / permanente; limite de tentativas; DLQ.
+1. [x] Consumer SQS chamando o **mesmo** use case; inbox na mesma tx; ack só pós-commit.
+2. [x] Classificação de erro: negócio / transitório / permanente; limite de tentativas; DLQ.
 3. [ ] Shutdown gracioso (SIGTERM drena mensagens em voo).
 4. [ ] `OutboxPublisher` com `FOR UPDATE SKIP LOCKED` (ADR-005); `published_at` só por evento confirmado.
 5. [ ] `PendingReferenceWorker` com backoff, limite, TTL e evento.
