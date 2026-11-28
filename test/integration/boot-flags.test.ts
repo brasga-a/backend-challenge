@@ -22,7 +22,7 @@ describe('flags de boot', () => {
       const ready = app.events('ready')[0];
       expect(ready?.['roles']).toEqual({ http: false, consumer: false, outbox: true, pendingWorker: false });
       expect(await fetch(`${app.baseUrl}/health/live`).then(() => 'abriu', () => 'fechada')).toBe('fechada');
-      expect(app.events('worker.started').map((e) => e['worker'])).toEqual(['outbox-publisher']);
+      expect(app.events('worker.started').map((e) => e['worker'])).toEqual(['outbox-publisher', 'metrics-sampler']); // sampler de gauges do G6 (D10)
     } finally {
       await app.stop();
     }
@@ -36,7 +36,7 @@ describe('flags de boot', () => {
       await Bun.sleep(3_000);
       expect((await queueDepth(sqs, queues.wagerUrl)).visible).toBe(1);
       expect(await txCount(w.walletId, 'BET')).toBe(0);
-      expect(app.events('worker.started').map((e) => e['worker'])).toEqual(['outbox-publisher', 'pending-reference-worker']);
+      expect(app.events('worker.started').map((e) => e['worker'])).toEqual(['outbox-publisher', 'pending-reference-worker', 'metrics-sampler']);
       await assertLedgerConsistent(w.walletId);
     } finally {
       await app.stop();
