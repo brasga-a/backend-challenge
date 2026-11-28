@@ -117,3 +117,9 @@
 - Evidência: só documentação; nenhum código alterado.
 - Commit: `docs(g6): plano de implementação`
 - Pendências: aprovação do arquiteto (D1–D14) e texto do `handoff.md`.
+
+### 2026-11-28 15:40 BRT · Claude · G6 passo 0 (preparação)
+- Feito: aprovação do arquiteto às 15:28 BRT ("Aprovo, pode alterar o handoff e implementar"); `handoff.md` do G6 (commit `docs(g6): plano aprovado e handoff do G6`). `INSTANCE_ID` opcional no env (D4); `nestjs-pino` removido (D1); helper `test/support/metrics.ts` (parser do texto Prometheus, valor/soma/delta).
+- Evidência: `bun test test/unit/env-schema-g6.test.ts test/unit/metrics-parser.test.ts` → 8 pass; `typecheck` e `typecheck:tests` OK.
+- Commit: `chore(g6): env e helpers de observabilidade`
+- Pendências: passos 1–5.
