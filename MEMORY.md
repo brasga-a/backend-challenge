@@ -28,6 +28,7 @@
 - Imagem do Keycloak não tem `curl`: healthcheck via `/dev/tcp` do bash na porta 9000.
 - **Não use `pkill -f main.ts`**: casa com processos de outros containers da máquina (derrubou `agentes-agentes-1`, que reiniciou sozinho). Pare a app pelo PID.
 - PG/SQS recusando conexão viram `AggregateError` (IPv4+IPv6) no Bun; o health mostra o `code` do 1º erro.
+- Nesta máquina a porta 3000 do host está ocupada (`agentes-agentes-1` em 127.0.0.1:3000): o compose de dev aceita `env APP_PORTS=3100-3102 docker compose up …` (padrão `3000-3002`).
 - `design/01` passos 5–6: ledger precisa ser inserido **depois** da tx (FK imediata) — R06.
 - Wallet aberta com saldo 0 começa em `version 1` sem lançamento; 1º lançamento é v2 — R15.
 
@@ -119,3 +120,10 @@
 - Incidente: um `pkill -f "src/main.ts"` meu matou o processo do container `agentes-agentes-1` (outro projeto); a restart policy o trouxe de volta healthy. Reportado ao usuário.
 - Commit: `feat(g1): health live/ready`
 - Pendências: passo 7 do plano (Dockerfile + compose de dev).
+
+### 2026-11-28 07:03 BRT · Claude · G1 passo 2 (Dockerfile + compose de dev)
+- Feito: `Dockerfile` (`oven/bun:1.4.5-slim`, `bun install --frozen-lockfile --production`, copia src/migrations/scripts/tsconfig, `USER bun`); `.dockerignore`; `docker-compose.yml` (postgres:16.16-alpine com volume `pgdata`, localstack:4.14.0, keycloak:26.6.2 em 8080/9000 com `KC_HOSTNAME=http://localhost:8080`, serviço one-shot `migrate` (E3), `app` sem `container_name`, portas `${APP_PORTS:-3000-3002}:3000` (E5 + override), `depends_on` healthy/`service_completed_successfully`, healthcheck por `bun -e fetch(/health/ready)`); `.env.example`.
+- Desvio do plano: variável `APP_PORTS` (padrão igual ao plano) porque a porta 3000 desta máquina está ocupada por outro projeto.
+- Evidência: `docker compose config --quiet` OK · `env APP_PORTS=3100-3102 docker compose up -d --wait --scale app=3` → todos healthy em ~33 s, `migrate` Exited (0) com "Applied Migration0001Initial" · `/health/ready` em 3100, 3101, 3102 → 200.
+- Commit: `feat(g1): compose de dev com app escalável`
+- Pendências: passo 8 (evidência completa).
