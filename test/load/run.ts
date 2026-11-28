@@ -42,6 +42,7 @@ const { values: args } = parseArgs({
     wallets: { type: 'string' },
     seed: { type: 'string', default: '20261128' },
     'no-outbox': { type: 'boolean', default: false },
+    'drain-timeout': { type: 'string', default: '900' },
   },
   strict: true,
 });
@@ -50,6 +51,7 @@ const durationS = Number.parseInt(args.duration, 10);
 const warmupS = Number.parseInt(args.warmup, 10);
 const concurrency = Number.parseInt(args.concurrency, 10);
 const seed = Number.parseInt(args.seed, 10);
+const drainTimeoutS = Number.parseInt(args['drain-timeout'], 10);
 const selected: ScenarioName[] =
   args.scenario === 'all' ? ['distributed', 'hot', 'single'] : [args.scenario as ScenarioName];
 for (const name of selected) if (!(name in SCENARIOS)) throw new Error(`cenário desconhecido: ${name} (distributed|hot|single|all)`);
@@ -157,16 +159,29 @@ async function drive(apps: RunningApp[], wallets: LoadWallet[], startedAt: numbe
   return samples;
 }
 
-async function waitOutboxDrained(since: Date, timeoutMs: number): Promise<number | undefined> {
+async function outboxPending(since: Date): Promise<number> {
+  const [row] = (await testDb()`
+    select count(*)::int as pending from outbox_messages where published_at is null and occurred_at >= ${since}
+  `) as { pending: number }[];
+  return row?.pending ?? 0;
+}
+
+/**
+ * Espera a outbox da rodada esvaziar (D8). Lag não é erro de correção: a rodada continua válida se não drenar,
+ * mas o relatório mostra o backlog e a vazão de publicação. Esperar também evita que o backlog de um cenário
+ * contamine o lag do seguinte (a gauge é global).
+ */
+async function waitOutboxDrained(since: Date, timeoutMs: number): Promise<{ seconds: number | undefined; backlog: number; publishRate: number }> {
   const t0 = performance.now();
+  const backlog = await outboxPending(since);
+  let pending = backlog;
   while (performance.now() - t0 < timeoutMs) {
-    const [row] = (await testDb()`
-      select count(*)::int as pending from outbox_messages where published_at is null and occurred_at >= ${since}
-    `) as { pending: number }[];
-    if ((row?.pending ?? 0) === 0) return (performance.now() - t0) / 1000;
-    await Bun.sleep(250);
+    pending = await outboxPending(since);
+    if (pending === 0) break;
+    await Bun.sleep(500);
   }
-  return undefined;
+  const elapsed = (performance.now() - t0) / 1000;
+  return { seconds: pending === 0 ? elapsed : undefined, backlog, publishRate: elapsed > 0 ? (backlog - pending) / elapsed : 0 };
 }
 
 interface ValidationResult {
@@ -199,7 +214,7 @@ interface ScenarioResult {
   scenario: ScenarioConfig;
   summary: RunSummary;
   server: Record<string, unknown>;
-  outbox: { maxLagSeconds: number; maxPending: number; drainSeconds: number | null };
+  outbox: { maxLagSeconds: number; maxPending: number; drainSeconds: number | null; backlogAtEnd: number | null; drainPublishRate: number | null };
   validation: ValidationResult;
   valid: boolean;
 }
@@ -241,7 +256,11 @@ async function runScenario(config: ScenarioConfig): Promise<ScenarioResult> {
     const samples = await drive(apps, wallets, startedAt, endAt);
     await beforeReady;
     const after = await snapshotAll(urls);
-    const drainSeconds = outbox === 'true' ? await waitOutboxDrained(since, 60_000) : undefined;
+    const [outboxRow] = (await testDb()`
+      select count(*)::int as written, count(published_at)::int as published from outbox_messages where occurred_at >= ${since}
+    `) as { written: number; published: number }[];
+    const drain = outbox === 'true' ? await waitOutboxDrained(since, drainTimeoutS * 1000) : undefined;
+    const drainSeconds = drain?.seconds;
     const gauges = await sampler.stop();
 
     const summary = summarizeRun(samples, warmupS * 1000, endAt - startedAt);
@@ -255,13 +274,14 @@ async function runScenario(config: ScenarioConfig): Promise<ScenarioResult> {
       idempotencyConflicts: summedDelta(before, after, 'idempotency_conflicts_total'),
       outboxPublishFailures: summedDelta(before, after, 'outbox_publish_failures_total'),
       transactions: seriesDeltas(before, after, 'wager_transactions_total'),
+      outboxWritten: outboxRow?.written ?? 0,
+      outboxPublished: outboxRow?.published ?? 0,
     };
     const validation = await validate(first.baseUrl, wallets);
     const valid =
       validation.ledgerConsistent &&
       validation.reconciliationConsistent === validation.wallets &&
-      summary.byOutcome.conflict === 0 &&
-      (outbox === 'false' || drainSeconds !== undefined);
+      summary.byOutcome.conflict === 0;
 
     console.log(`| métrica | valor |\n|---|---|`);
     console.log(`| operações medidas | ${summary.total} em ${fmt(summary.measuredSeconds)} s |`);
@@ -273,7 +293,8 @@ async function runScenario(config: ScenarioConfig): Promise<ScenarioResult> {
     console.log(`| lock hold p99 (servidor, balde) | ≤ ${fmt(server.lockHoldP99Seconds as number | undefined, 3)} s |`);
     console.log(`| lock timeouts | ${server.lockTimeouts} |`);
     console.log(`| outbox lag máx. / pendentes máx. | ${fmt(gauges.maxLagSeconds)} s / ${gauges.maxPending} |`);
-    console.log(`| drenagem da outbox depois da carga | ${drainSeconds === undefined ? 'n/d' : `${fmt(drainSeconds)} s`} |`);
+    console.log(`| eventos gravados / publicados (rodada) | ${server.outboxWritten} / ${server.outboxPublished} |`);
+    console.log(`| drenagem da outbox depois da carga | backlog ${drain?.backlog ?? 'n/d'} → ${drainSeconds === undefined ? 'não drenou' : `${fmt(drainSeconds)} s`} a ${fmt(drain?.publishRate)} eventos/s |`);
     console.log(`| validação | ledger ${validation.ledgerConsistent ? 'ok' : 'FALHOU'} · reconciliação ${validation.reconciliationConsistent}/${validation.wallets} · 409: ${summary.byOutcome.conflict} → ${valid ? 'VÁLIDA' : 'INVÁLIDA'} |`);
     for (const p of validation.problems.slice(0, 5)) console.log(`  ✗ ${p}`);
 
@@ -281,7 +302,7 @@ async function runScenario(config: ScenarioConfig): Promise<ScenarioResult> {
       scenario: config,
       summary,
       server,
-      outbox: { ...gauges, drainSeconds: drainSeconds ?? null },
+      outbox: { ...gauges, drainSeconds: drainSeconds ?? null, backlogAtEnd: drain?.backlog ?? null, drainPublishRate: drain?.publishRate ?? null },
       validation,
       valid,
     };
