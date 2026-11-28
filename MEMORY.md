@@ -157,3 +157,9 @@
 - Commit: `feat(g4): outbox publisher e worker de pendências`
 - Pendências: passos 6–8.
 
+### 2026-11-28 12:50 BRT · Claude · G4 passo 6 (G4.6)
+- Feito: teste de `crash_after_publish_before_mark` (o código entrou nos commits anteriores: `SIGKILL` em si mesmo no publisher e no consumer, só com `NODE_ENV=test`). Helper `test/support/outbox.ts` isola a outbox do teste (empurra pendências de outros arquivos para o futuro e devolve depois).
+- Evidência: `test/integration/fault-injection.test.ts` → 1 pass (processo morre com SIGKILL, 3 linhas continuam pendentes, outra instância republica os mesmos 3 `eventId`, dedup por `eventId` aplica 3).
+- Commit: `test(g4): fault injection de crash`
+- Pendências: passos 7–8 (o `crash_after_commit_before_ack` é provado no C5).
+
