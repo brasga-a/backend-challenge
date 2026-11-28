@@ -7,15 +7,15 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 15:00 BRT · por: Claude
-- **Branch:** `g5-auth` (da `main` em `674d3bd`), pushed em `origin/g5-auth`; PR para a `main` aberto, aguardando revisão
-- **Gate:** G0–G4 fechados (G4 na `main`, PR #4). **G5 implementado** (plano `docs/plans/2026-11-28-plano-g5.md`, D1–D12 aprovados; roadmap G5.1–G5.3 `[x]`); aguarda revisão do arquiteto e merge
-- **Último commit verde:** `docs(g5): evidência do gate`. Do zero: test:schema ok; unit 382, integration 121, concurrency 9 (C1–C8) pass; typecheck, typecheck:tests e purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g5.md`
+- **Atualizado em:** 2026-11-28 15:35 BRT · por: Claude
+- **Branch:** `g6-observability` (da `main` em `4b7d53f`, merge do PR #5)
+- **Gate:** G0–G5 fechados (G5 na `main`, PR #5). **G6 em planejamento**: plano `docs/plans/2026-11-28-plano-g6.md` (passo 0 + G6.1–G6.4 em 6 commits; decisões D1–D14) aguarda aprovação do arquiteto; roadmap G6 continua `[ ]`; `handoff.md` ainda é o do G5
+- **Último commit verde:** `4b7d53f` (main). Evidência do G5: `docs/reviews/2026-11-28-evidencia-g5.md` (unit 382, integration 121, concurrency 9)
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
-- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x
-- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` (agora sobe o Keycloak também) + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
+- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x · pino 10 e prom-client 15 já no `package.json` (sem uso até o G6); `nestjs-pino` sem uso (D1 propõe remover)
+- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` (sobe Keycloak) + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
 - **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret` (`infra/keycloak/realm.json`)
-- **Próximo passo:** revisão/merge do G5; depois handoff do G6 (pino com `redact`, `prom-client` nos ganchos do G4, reconciliação)
+- **Próximo passo:** aprovação do plano do G6 (D1–D14) e do texto do `handoff.md`; depois implementar passo 0
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
@@ -112,3 +112,8 @@
 - Commit: `chore(g5): env de auth e keycloak no compose de testes` … `test(g5): matriz de autorização` + `docs(g5): evidência do gate`
 - Pendências: revisão do arquiteto e merge na `main` por PR com merge commit.
 
+### 2026-11-28 15:35 BRT · Claude · G6 planejamento
+- Feito: conferido que o PR #5 (G5) está na `main` (merge `4b7d53f`); branch `g6-observability` criada a partir dela; plano `docs/plans/2026-11-28-plano-g6.md` (passo 0 + G6.1–G6.4, arquivos, testes, evidência, decisões D1–D14, texto do handoff). README §9 e §12 conferidos contra `design/03`, `design/01` e ADR-001/003/005/011: sem contradição. Achados: não existe rota de reconciliação nem `TransactionRunner` de snapshot; o consumer usa um id novo como `correlationId` (o `design/03` manda usar o `messageId`); `nestjs-pino` está no `package.json` sem uso; a mensagem de `InvalidMoneyError` de `Money.fromStored` inclui o valor (D3); DLQ pela redrive policy não é visível para a app (D9).
+- Evidência: só documentação; nenhum código alterado.
+- Commit: `docs(g6): plano de implementação`
+- Pendências: aprovação do arquiteto (D1–D14) e texto do `handoff.md`.
