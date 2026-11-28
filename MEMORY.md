@@ -7,7 +7,7 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 07:53 BRT · por: Codex
+- **Atualizado em:** 2026-11-28 08:51 BRT · por: Codex
 - **Branch:** `test/g1-infra`, experimento local a partir de `g1-infra` em `71eba63` (mesmo commit da referência local `origin/g1-infra`).
 - **Gate:** G1 (infra + esqueleto) **implementado**; G1.1–G1.9 `[x]` no roadmap; aguarda revisão do arquiteto e atualização do `handoff.md`
 - **Último commit verde do G1:** `71eba63` (`docs(g1): evidência do gate`); critério de saída A e B verdes, regressão G2 verde na base.
@@ -18,6 +18,7 @@
 - **Próximo passo:** aguardar handoff do G3 (começa pela migration 0002, `spec/02`); ADRs 009/010/011 Accepted
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Reviews:** os dois arquivos do G1/G2 foram versionados em `docs/architecture` no commit `712342c`. As referências de infraestrutura apontam para a entrega do G1 em `71eba63`.
+- **Patch de testes:** 26 casos complementares conferidos em cópia da branch. [Patch](docs/reviews/2026-11-28-cobertura-unitaria-g2.patch).
 - **Bloqueios:** nenhum
 
 ## Aprendizados e armadilhas
@@ -130,3 +131,9 @@
 - Evidência: `git diff --cached --check` → exit 0 · 167 links conferidos nos commits correspondentes · `bun run test:unit --reporter=dots` → 153 pass, 0 fail · `bun run check:domain-purity` → OK (17 arquivos).
 - Commit: este commit (`docs(review): registra revisão do G1 e ajusta referências`).
 - Pendências: revisão do arquiteto e handoff do G3.
+
+### 2026-11-28 08:51 BRT · Codex · G2 (compartilhamento dos testes complementares)
+- Feito: versionei o patch de 26 casos e acrescentei instrução de reprodução ao review em `test/g1-infra`.
+- Evidência: `git apply --check` → exit 0 · apliquei o patch em cópia isolada e rodei `bun run test:unit --reporter=dots` → 179 pass, 0 fail.
+- Commit: este commit (`docs(test): disponibiliza os testes complementares do experimento`).
+- Pendências: análise e correções dos testes depois da implementação do G3.

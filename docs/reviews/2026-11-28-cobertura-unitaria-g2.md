@@ -69,3 +69,7 @@ As três linhas marcadas G1 propõem automatizar verificações de infraestrutur
 | G7 · **Suíte completa e carga** | Executar `bun test` com a infraestrutura de testes recriada e as suítes de integração e concorrência disponíveis. A carga opcional compara distribuição entre carteiras com contenção em uma carteira. O relatório registra ambiente, metodologia, throughput, p50/p95/p99, erros, lock timeouts e lag da outbox. [Roadmap G7](https://github.com/brasga-a/backend-challenge/blob/71eba63bd2885d9409ee07fcca872d79c0867d4b/docs/gates/roadmap.md) · [Design de carga](../design/04-testing.md#carga-testload) |
 
 Os testes de integração e concorrência usam PostgreSQL e SQS reais no Compose de testes. Cada caso termina com `assertLedgerConsistent` para as carteiras que exercitou. [Regras do repositório](../../AGENTS.md) · [Design de testes](../design/04-testing.md#helper-universal)
+
+## Patch dos testes complementares
+
+O patch acrescenta 26 casos em `test/unit/domain-coverage.test.ts`. Em uma cópia de `test/g1-infra`, `git apply docs/reviews/2026-11-28-cobertura-unitaria-g2.patch` prepara a suíte de 179 testes para `bun run test:unit`. [Patch com os testes](2026-11-28-cobertura-unitaria-g2.patch)
