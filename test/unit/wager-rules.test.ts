@@ -6,7 +6,7 @@ import {
   WagerTransactionKind as K,
   WagerTransactionStatus as S,
 } from '../../src/modules/wagering/domain/wager-transaction';
-import { brl, makeTx, openWallet, settle, T0 } from '../support/domain-fixtures';
+import { brl, makeTx, openWallet, settle, T0, type TxOverrides } from '../support/domain-fixtures';
 
 /** BET já processada para servir de referência. */
 function processedBet(amount = '25.00', ext = 'bet-1'): WagerTransaction {
@@ -15,6 +15,13 @@ function processedBet(amount = '25.00', ext = 'bet-1'): WagerTransaction {
   settle(bet, w);
   expect(bet.status).toBe(S.Processed);
   return bet;
+}
+
+/** Referência já PROCESSED construída direto, para variar o contexto sem passar pela política. */
+function processedRef(o: TxOverrides): WagerTransaction {
+  const ref = makeTx(o);
+  ref.markProcessed(undefined, T0, brl('0.00'));
+  return ref;
 }
 
 function eventTypes(o: { events: Array<{ eventType: string }> }): string[] {
@@ -62,6 +69,21 @@ describe('BET', () => {
     const tx = makeTx({ currency: 'USD' });
     settle(tx, w);
     expect(tx.failureCode).toBe(F.CurrencyMismatch);
+    expect(w.balance.toString()).toBe('100.00');
+  });
+
+  test('rejeição guarda o saldo observado na moeda da wallet, não na da operação (INV-I03)', () => {
+    const w = openWallet('100.00');
+    const tx = makeTx({ currency: 'USD' });
+    settle(tx, w);
+    expect(tx.resultBalance?.equals(brl('100.00'))).toBe(true);
+  });
+
+  test('wallet da aposta diferente da wallet carregada → PLAYER_WALLET_MISMATCH', () => {
+    const w = openWallet('100.00');
+    const tx = makeTx({ walletId: 'outra-wallet' });
+    settle(tx, w);
+    expect(tx.failureCode).toBe(F.PlayerWalletMismatch);
     expect(w.balance.toString()).toBe('100.00');
   });
 
@@ -176,12 +198,22 @@ describe('REFUND', () => {
     ['provider', { providerId: 'provider-b' }],
     ['player', { playerId: 'outro' }],
     ['wallet', { walletId: 'outra-wallet' }],
+    ['moeda', { currency: 'USD' }],
     ['rodada', { roundId: 'outra' }],
-  ])('referência de outro(a) %s → rejeitada', (_l, change) => {
-    const bet = processedBet();
-    const tx = makeTx({ kind: K.Refund, ref: 'bet-1', ...change });
-    settle(tx, openWallet('0.00'), { reference: bet });
-    expect(tx.status).toBe(S.Rejected);
+  ])('referência de outro(a) %s → REFERENCE_MISMATCH (INV-F10)', (_l, change) => {
+    // varia a referência, não a transação: assim a regra de player/wallet da aposta não mascara o teste
+    const ref = processedRef({ kind: K.Bet, externalTransactionId: 'bet-1', ...change });
+    const tx = makeTx({ kind: K.Refund, ref: 'bet-1' });
+    settle(tx, openWallet('0.00'), { reference: ref });
+    expect(tx.failureCode).toBe(F.ReferenceMismatch);
+  });
+
+  test('referência em PENDING (em voo) → aguarda, não rejeita', () => {
+    const ref = makeTx({ kind: K.Bet, externalTransactionId: 'bet-voo' });
+    expect(ref.status).toBe(S.Pending);
+    const tx = makeTx({ kind: K.Refund, ref: 'bet-voo' });
+    settle(tx, openWallet('0.00'), { reference: ref });
+    expect(tx.status).toBe(S.PendingReference);
   });
 });
 
@@ -288,6 +320,14 @@ describe('Referências fora de ordem (worker)', () => {
     expect(eventTypes(o)).toEqual(['WagerTransactionRejected']);
   });
 
+  test('esgotou tentativas → rejeição guarda o saldo observado (replay, INV-I03)', () => {
+    const w = openWallet('100.00');
+    const tx = makeTx({ kind: K.Refund, ref: 'never' });
+    for (let i = 0; i < 4; i += 1) settle(tx, w);
+    expect(tx.status).toBe(S.Rejected);
+    expect(tx.resultBalance?.equals(brl('100.00'))).toBe(true);
+  });
+
   test('TTL expirado → REJECTED mesmo com poucas tentativas', () => {
     const w = openWallet('100.00');
     const tx = makeTx({ kind: K.Refund, ref: 'never' });
@@ -317,15 +357,44 @@ describe('Settlement — consistência saldo/ledger', () => {
     applied.forEach((e, i) => expect(e.walletVersion).toBe(2 + i));
   });
 
-  test('não liquida transação terminal', () => {
+  test('não liquida transação terminal e não altera a wallet (INV-S01)', () => {
     const w = openWallet('100.00');
     const tx = makeTx();
     settle(tx, w);
-    expect(() => settle(tx, w)).toThrow();
+    const before = { balance: w.balance.toString(), version: w.version, updatedAt: w.updatedAt.getTime() };
+    expect(() => settle(tx, w)).toThrow(/terminal/);
+    expect({ balance: w.balance.toString(), version: w.version, updatedAt: w.updatedAt.getTime() }).toEqual(before);
   });
 
   test('OPENING não passa pela política', () => {
     // garantido por construção: WagerTransaction.create rejeita OPENING
     expect(() => makeTx({ kind: K.Opening })).toThrow();
   });
+});
+
+describe('Matriz de kinds referenciáveis (README §7 regra 3)', () => {
+  // Oráculo escrito à mão, independente de ALLOWED_REFERENCE_KINDS.
+  const allowed: Record<string, readonly K[]> = {
+    [K.Win]: [K.Bet],
+    [K.Loss]: [K.Bet],
+    [K.Refund]: [K.Bet],
+    [K.Rollback]: [K.Bet, K.Win, K.Refund],
+  };
+  const referenced = [K.Bet, K.Win, K.Loss, K.Refund, K.Rollback];
+  for (const kind of [K.Win, K.Loss, K.Refund, K.Rollback]) {
+    for (const refKind of referenced) {
+      const ok = allowed[kind]?.includes(refKind) ?? false;
+      test(`${kind} referenciando ${refKind} → ${ok ? 'PROCESSED' : 'REFERENCE_KIND_NOT_ALLOWED'}`, () => {
+        const needsRef = refKind === K.Refund || refKind === K.Rollback;
+        const ref = processedRef({ kind: refKind, externalTransactionId: 'ref-1', ...(needsRef ? { ref: 'x' } : {}) });
+        const tx = makeTx({ kind, ref: 'ref-1' });
+        settle(tx, openWallet('1000.00'), { reference: ref });
+        if (ok) {
+          expect(tx.status).toBe(S.Processed);
+        } else {
+          expect(tx.failureCode).toBe(F.ReferenceKindNotAllowed);
+        }
+      });
+    }
+  }
 });

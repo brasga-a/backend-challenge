@@ -7,16 +7,16 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 07:03 BRT · por: Claude
-- **Branch:** `g1-infra` (a partir de `docs/architecture`; commits locais, sem push)
-- **Gate:** G1 (infra + esqueleto) **implementado**; G1.1–G1.9 `[x]` no roadmap; aguarda revisão do arquiteto e atualização do `handoff.md`
-- **Último commit verde de código:** `docs(g1): evidência do gate` (ver `git log -1`); critério de saída A e B verdes, regressão G2 verde
+- **Atualizado em:** 2026-11-28 08:50 BRT · por: Claude
+- **Branch:** `g3-persistence` (de `docs/architecture` + `merge --no-ff origin/main`; commits locais, sem push)
+- **Gate:** G0, G1 e G2 fechados e em `main`. G3 ainda **não autorizado** no `handoff.md` (arquiteto precisa atualizar)
+- **Último commit verde:** `test(g2): fortalece testes unitários (mutation testing)` (ver `git log -1`); `bun run test:unit` 210 pass; matriz de mutações 66/69 (3 equivalentes)
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** aguardar handoff do G3 (começa pela migration 0002, `spec/02`); ADRs 009/010/011 Accepted
+- **Próximo passo:** handoff do G3 (começa pela migration 0002, `spec/02`); triagem da revisão do G1 em `docs/reviews/2026-11-28-revisao-g1.md`
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
-- **Bloqueios:** nenhum
+- **Bloqueios:** handoff do G3
 
 ## Aprendizados e armadilhas
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
@@ -32,6 +32,7 @@
 - Nesta máquina a porta 3000 do host está ocupada (`agentes-agentes-1` em 127.0.0.1:3000): o compose de dev aceita `env APP_PORTS=3100-3102 docker compose up …` (padrão `3000-3002`).
 - `design/01` passos 5–6: ledger precisa ser inserido **depois** da tx (FK imediata) — R06.
 - Wallet aberta com saldo 0 começa em `version 1` sem lançamento; 1º lançamento é v2 — R15.
+- `tsconfig.json` não inclui `test/`: o `typecheck` não checa testes. Para checar, use um tsconfig temporário que estenda o principal com `test/unit` e `test/support`.
 
 ## Log
 <!-- Só acrescente no FIM. Nunca edite ou apague entradas antigas. Formato fixo abaixo.
@@ -138,3 +139,9 @@
 - Desvios do plano: `FAULT_INJECT` só com `NODE_ENV=test` (design/02; plano dizia "proibido em produção"); `APP_PORTS` no compose de dev; 503 via `ServiceUnavailableException` (sem `@types/express`); `connect: false` no ORM da app.
 - Commit: `docs(g1): evidência do gate`
 - Pendências: revisão do arquiteto; push/PR da `g1-infra` só com autorização; handoff do G3.
+
+### 2026-11-28 08:50 BRT · Claude · G2 (fortalecimento dos testes unitários, aprovado pelo arquiteto)
+- Feito: análise de `docs/reviews/2026-11-28-cobertura-unitaria-g2.md` em `docs/reviews/2026-11-28-analise-cobertura-g2.md`; ~57 casos novos/fortalecidos em `test/unit/` (contexto da referência, matriz de kinds, PENDING, resultBalance, retry ADR-009, golden SHA-256, eventos, inbox/outbox, ledger, Money.fromStored). `src/` intocado. Scripts de mutação em `docs/reviews/2026-11-28-mutacoes/`.
+- Evidência: `bun run test:unit` → 210 pass, 0 fail; `tsc` estrito incluindo testes → OK; `bun run check:domain-purity` → OK; `muts.py` + `mut.py` → 66 de 69 mortas (sobrevivem W4, W5, L2, equivalentes).
+- Commit: ver `git log -1` (local, sem push)
+- Pendências: handoff do G3; opcional trocar `throw new Error` por `InvalidTransactionStateError` em `settleWager` (exige aprovação, `domain/` congelado).

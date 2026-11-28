@@ -8,6 +8,7 @@ import {
   WagerTransactionKind as K,
   WagerTransactionStatus as S,
 } from '../../src/modules/wagering/domain/wager-transaction';
+import { ReferenceRetryPolicy } from '../../src/modules/wagering/domain/reference-retry-policy';
 import { brl, FAST_RETRY, makeTx, T0, WALLET, PLAYER } from '../support/domain-fixtures';
 
 describe('WagerTransaction.create', () => {
@@ -73,6 +74,34 @@ describe('WagerTransaction.create', () => {
         money: brl('1.00'),
         createdAt: T0,
       }),
+    ).toThrow(InvalidWagerTransactionError);
+  });
+
+  const validProps = {
+    id: 'x',
+    providerId: 'p',
+    externalTransactionId: 'ext',
+    idempotencyKey: 'k',
+    payloadHash: 'h',
+    walletId: WALLET,
+    playerId: PLAYER,
+    roundId: 'r',
+    gameId: 'g',
+    kind: K.Bet,
+    money: brl('1.00'),
+    createdAt: T0,
+  };
+
+  test.each(['id', 'providerId', 'externalTransactionId', 'idempotencyKey', 'payloadHash', 'walletId', 'playerId', 'roundId', 'gameId'])(
+    'campo obrigatório %s só com espaços é inválido',
+    (field) => {
+      expect(() => WagerTransaction.create({ ...validProps, [field]: '   ' })).toThrow(InvalidWagerTransactionError);
+    },
+  );
+
+  test('referência só com espaços é inválida', () => {
+    expect(() =>
+      WagerTransaction.create({ ...validProps, kind: K.Refund, referenceExternalTransactionId: '   ' }),
     ).toThrow(InvalidWagerTransactionError);
   });
 
@@ -152,6 +181,21 @@ describe('WagerTransaction — máquina de estados', () => {
     expect(() => makeTx().reject(FailureCode.InternalInvariantViolation, undefined)).toThrow(InvalidTransactionStateError);
   });
 
+  test('reject guarda código e saldo observado (INV-S02, INV-I03)', () => {
+    const tx = makeTx();
+    tx.reject(FailureCode.InsufficientFunds, brl('7.00'));
+    expect(tx.status).toBe(S.Rejected);
+    expect(tx.failureCode).toBe(FailureCode.InsufficientFunds);
+    expect(tx.resultBalance?.equals(brl('7.00'))).toBe(true);
+  });
+
+  test('fail guarda o código (INV-S02)', () => {
+    const tx = makeTx();
+    tx.fail(FailureCode.InternalInvariantViolation);
+    expect(tx.status).toBe(S.Failed);
+    expect(tx.failureCode).toBe(FailureCode.InternalInvariantViolation);
+  });
+
   test('rehydrate não revalida (estado terminal persistido)', () => {
     const tx = makeTx();
     const r = WagerTransaction.rehydrate({
@@ -202,5 +246,31 @@ describe('ledgerDirectionFor', () => {
 
   test('moeda preservada', () => {
     expect(makeTx({ currency: 'USD' }).money.equals(Money.from({ amount: '25.00', currency: 'USD' }))).toBe(true);
+  });
+});
+
+describe('ReferenceRetryPolicy (ADR-009)', () => {
+  const P = ReferenceRetryPolicy.DEFAULT;
+  const delay = (attempts: number) => P.nextAttemptAt(attempts, T0).getTime() - T0.getTime();
+
+  test('padrão: 1 s, 2 s, 4 s … com teto de 5 min', () => {
+    expect([0, 1, 2, 3].map(delay)).toEqual([1_000, 2_000, 4_000, 8_000]);
+    expect(delay(8)).toBe(256_000);
+    expect(delay(9)).toBe(300_000);
+    expect(delay(20)).toBe(300_000);
+  });
+
+  test('padrão: esgota em 12 tentativas', () => {
+    expect(P.isExhausted(11, T0, T0)).toBe(false);
+    expect(P.isExhausted(12, T0, T0)).toBe(true);
+  });
+
+  test('padrão: esgota após 1 h de vida', () => {
+    expect(P.isExhausted(0, T0, new Date(T0.getTime() + 3_599_999))).toBe(false);
+    expect(P.isExhausted(0, T0, new Date(T0.getTime() + 3_600_000))).toBe(true);
+  });
+
+  test('teto menor que a base é inválido', () => {
+    expect(() => ReferenceRetryPolicy.of({ baseDelayMs: 10, maxDelayMs: 5, maxAttempts: 1, ttlMs: 1 })).toThrow(RangeError);
   });
 });

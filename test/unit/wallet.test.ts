@@ -41,6 +41,18 @@ describe('Wallet.open', () => {
       Wallet.open({ id: WALLET, playerId: PLAYER, initialBalance: Money.fromStored('-1.00', 'BRL'), now: T0 }),
     ).toThrow(InvalidWalletError);
   });
+
+  test('saldo inicial negativo com transação de abertura também é InvalidWalletError', () => {
+    expect(() =>
+      Wallet.open({
+        id: WALLET,
+        playerId: PLAYER,
+        initialBalance: Money.fromStored('-1.00', 'BRL'),
+        now: T0,
+        opening: { transactionId: 'o-tx', ledgerEntryId: 'o-e' },
+      }),
+    ).toThrow(InvalidWalletError);
+  });
 });
 
 describe('Wallet.debit / credit', () => {
@@ -55,6 +67,14 @@ describe('Wallet.debit / credit', () => {
     expect(r.entry.balanceAfter.toString()).toBe('20.00');
     expect(r.entry.walletVersion).toBe(2);
     expect(r.entry.isBalanced()).toBe(true);
+  });
+
+  test('débito e crédito atualizam updatedAt para o instante do movimento', () => {
+    const w = openWallet('100.00');
+    w.debit(brl('10.00'), mv(1));
+    expect(w.updatedAt.getTime()).toBe(mv(1).at.getTime());
+    w.credit(brl('10.00'), mv(2));
+    expect(w.updatedAt.getTime()).toBe(mv(2).at.getTime());
   });
 
   test('débito até zero é permitido', () => {
@@ -157,8 +177,10 @@ describe('WalletLedgerEntry', () => {
     ['valor zero', { money: brl('0.00'), balanceAfter: brl('30.00') }],
     ['saldo negativo', { balanceBefore: brl('5.00'), balanceAfter: Money.fromStored('-5.00', 'BRL') }],
     ['moeda diferente', { balanceAfter: Money.from({ amount: '20.00', currency: 'USD' }) }],
+    ['moeda diferente em balanceBefore', { balanceBefore: Money.from({ amount: '30.00', currency: 'USD' }) }],
     ['versão inválida', { walletVersion: 0 }],
-  ])('rejeita %s', (_l, change) => {
-    expect(() => WalletLedgerEntry.create({ ...base, ...change })).toThrow();
+    ['versão fracionária', { walletVersion: 1.5 }],
+  ])('rejeita %s com InvalidLedgerEntryError', (_l, change) => {
+    expect(() => WalletLedgerEntry.create({ ...base, ...change })).toThrow(InvalidLedgerEntryError);
   });
 });
