@@ -1,3 +1,4 @@
+import type { ReconciliationReport } from '../application/reconcile-wallet';
 import type { MoneyProps } from '../../../shared/money';
 import type { WalletLedgerEntry } from '../domain/ledger-entry';
 import type { Wallet } from '../domain/wallet';
@@ -50,5 +51,19 @@ export function toLedgerEntryDto(entry: WalletLedgerEntry): LedgerEntryDto {
     balanceBefore: entry.balanceBefore.toJSON(),
     balanceAfter: entry.balanceAfter.toJSON(),
     createdAt: entry.createdAt.toISOString(),
+  };
+}
+
+/** README §9 + `chainConsistent` (spec/03) + `reason` só quando há (D14). */
+export function toReconciliationDto(r: ReconciliationReport) {
+  return {
+    walletId: r.walletId,
+    storedBalance: r.storedBalance.toJSON(),
+    calculatedBalance: r.calculatedBalance?.toJSON() ?? null,
+    difference: r.difference?.toJSON() ?? null,
+    consistent: r.consistent,
+    chainConsistent: r.chainConsistent,
+    checkedEntries: r.checkedEntries,
+    ...(r.reason === undefined ? {} : { reason: r.reason }),
   };
 }

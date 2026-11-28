@@ -108,6 +108,8 @@ export class SqsEventBatchSender implements EventBatchSender {
 export interface OutboxPublisherOptions {
   crashAfterPublishBeforeMark: boolean;
   resolveQueueUrl: () => Promise<string>;
+  /** Entradas que falharam neste ciclo (`outbox_publish_failures_total`, design/03). */
+  onPublishFailed?: (count: number) => void;
 }
 
 /**
@@ -142,12 +144,14 @@ export class OutboxPublisher implements BackgroundWorker {
             for (const eventId of eventIds) logEvent('info', 'outbox.published', { eventId });
           },
           failed: (messages) => {
+            this.options.onPublishFailed?.(messages.length);
             for (const m of messages) logEvent('warn', 'outbox.publish_failed', { eventId: m.id, attempts: m.attempts, error: m.lastError });
           },
         })) > 0,
       200,
       1_000,
       (error) => logEvent('error', 'outbox.cycle_failed', { error: describeError(error) }),
+      this.name,
     );
   }
 

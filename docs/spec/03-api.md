@@ -72,7 +72,11 @@ Provider só vê transações com `provider_id` igual ao do token; de outro prov
 200 `WagerTransactionDto` (todos os campos, incluindo `status`, `failureCode`, `referenceTransactionId`, `attempts`, `processedAt`) · 404.
 
 ## POST /wallets/:walletId/reconciliation — `operator`
-200 conforme README §9 (+ `chainConsistent: boolean`).
+200 conforme README §9 (+ `chainConsistent: boolean`). Plano do G6, D13–D14:
+- `difference = storedBalance − calculatedBalance` (positivo = saldo gravado acima do ledger).
+- `consistent = (difference == 0) ∧ chainConsistent`; `chainConsistent` = 1º `balance_before` 0, cadeia `balance_before == balance_after` anterior, versões contíguas a partir de 1 (OPENING) ou 2 (aberta com 0) e última versão = `wallet.version`.
+- Divergência é **200** com `consistent:false` (resultado, não erro); wallet inexistente 404; id inválido 400; corpo ignorado.
+- Agregado fora de `numeric(20,2)` → `calculatedBalance: null`, `difference: null`, `reason: "AGGREGATE_OUT_OF_RANGE"`.
 
 ## GET /health/live · GET /health/ready · GET /metrics — abertos
 `ready` 503 se PostgreSQL ou SQS inacessíveis, com detalhe por dependência.

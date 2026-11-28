@@ -1,3 +1,5 @@
+import { runWithLogContext } from '../log-context';
+
 /** Um worker de fundo (consumer, publisher, pending worker): sobe no boot e para no shutdown. */
 export interface BackgroundWorker {
   readonly name: string;
@@ -17,6 +19,8 @@ export class PollingLoop {
     private readonly busyDelayMs: number,
     private readonly idleDelayMs: number,
     private readonly onError: (error: unknown) => void,
+    /** Nome no contexto de log; cada ciclo ganha um correlationId próprio (design/03). */
+    private readonly name?: string,
   ) {}
 
   start(): void {
@@ -35,7 +39,7 @@ export class PollingLoop {
     while (this.running) {
       let found = false;
       try {
-        found = await this.tick();
+        found = await runWithLogContext({ worker: this.name, correlationId: Bun.randomUUIDv7() }, () => this.tick());
       } catch (error) {
         this.onError(error);
       }

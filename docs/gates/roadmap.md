@@ -106,10 +106,10 @@ Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transa
 3. [x] **Evidência G5:** testes 401/403/200 de `spec/05-auth.md`; suíte G3/G4 verde com tokens reais.
 
 ## G6 — Observabilidade
-1. [ ] Logs JSON pino com IDs de correlação e redação de dados sensíveis.
-2. [ ] Métricas de `design/03-observability.md` em `/metrics`.
-3. [ ] Reconciliação sem correção silenciosa.
-4. [ ] **Evidência G6:** delta de `idempotent_replays_total = 49` após C1 (R15); divergência forjada → `consistent:false` + métrica, depois restaurar fixture.
+1. [x] Logs JSON pino com IDs de correlação e redação de dados sensíveis.
+2. [x] Métricas de `design/03-observability.md` em `/metrics`.
+3. [x] Reconciliação sem correção silenciosa.
+4. [x] **Evidência G6:** delta de `idempotent_replays_total = 49` após C1 (R15); divergência forjada → `consistent:false` + métrica, depois restaurar fixture.
 
 ## G7 — Entrega
 1. [ ] `bun run test:load` + `test/load/REPORT.md` (cortável).

@@ -8,12 +8,18 @@ import {
 } from '@aws-sdk/client-sqs';
 import { describeError, logEvent } from '../../../infrastructure/log';
 import type { BackgroundWorker } from '../../../infrastructure/workers/worker';
-import type { IdGenerator } from '../../../shared/ports';
-import type { ProcessWagerTransactionUseCase } from '../../wagering/application/process-wager-transaction.use-case';
+import { addLogContext, runWithLogContext } from '../../../infrastructure/log-context';
+import type { InstrumentedWagerProcessor } from '../../wagering/application/instrumented-wager-processor';
 import { type ConsumerAction, type ConsumerAttempt, classifyConsumerOutcome } from '../application/consumer-outcome';
 import { parseWagerMessage } from '../application/wager-message';
 
 export const WAGER_CONSUMER_NAME = 'wager-transactions-consumer';
+
+/** Métricas da fila (design/03); wallet inexistente e conflito já contam na borda do use case. */
+export interface ConsumerMetrics {
+  retried(reason: string): void;
+  deadLettered(reason: string): void;
+}
 
 export interface SqsWagerConsumerOptions {
   queueUrl: string;
@@ -47,9 +53,9 @@ export class SqsWagerConsumer implements BackgroundWorker {
 
   constructor(
     private readonly sqs: SQSClient,
-    private readonly useCase: ProcessWagerTransactionUseCase,
-    private readonly ids: IdGenerator,
+    private readonly useCase: InstrumentedWagerProcessor,
     private readonly options: SqsWagerConsumerOptions,
+    private readonly metrics: ConsumerMetrics = { retried: () => undefined, deadLettered: () => undefined },
   ) {}
 
   async start(): Promise<void> {
@@ -117,7 +123,8 @@ export class SqsWagerConsumer implements BackgroundWorker {
       for (let group = queue.shift(); group !== undefined; group = queue.shift()) {
         for (const message of group) {
           if (!this.running && this.isAbandoned(message)) continue;
-          await this.handle(message);
+          // um contexto de log por mensagem (design/03): correlationId = messageId do corpo, se houver
+          await runWithLogContext({ correlationId: message.MessageId, worker: this.name }, () => this.handle(message));
         }
       }
     });
@@ -140,14 +147,20 @@ export class SqsWagerConsumer implements BackgroundWorker {
       const { messageId, idempotencyKey, request } = parsed.message;
       // canal interno confiável (ADR-011 D10): sem autenticação por mensagem, mas o providerId é sempre logado
       context = { ...context, messageId, providerId: request.providerId, idempotencyKey, walletId: request.walletId };
+      // design/03: sem header de correlação na fila, o correlationId é o messageId
+      addLogContext({ correlationId: messageId, messageId, providerId: request.providerId, walletId: request.walletId });
       try {
-        const result = await this.useCase.execute({
-          request,
-          idempotencyKey,
-          correlationId: this.ids.next(),
-          causationId: messageId,
-          inbox: { consumerName: WAGER_CONSUMER_NAME, messageId },
-        });
+        const result = await this.useCase.execute(
+          {
+            request,
+            idempotencyKey,
+            correlationId: messageId,
+            causationId: messageId,
+            inbox: { consumerName: WAGER_CONSUMER_NAME, messageId },
+          },
+          'sqs',
+        );
+        addLogContext({ transactionId: result.transaction.id });
         attempt = { kind: 'result', result };
         context = { ...context, transactionId: result.transaction.id, status: result.transaction.status, replay: result.idempotentReplay };
         if (this.options.crashAfterCommitBeforeAck) {
@@ -183,7 +196,7 @@ export class SqsWagerConsumer implements BackgroundWorker {
           logEvent('info', 'consumer.acked', context);
           return;
         case 'ACK_WALLET_NOT_FOUND':
-          // negócio terminal (ADR-004 Decision 7): ack + warn; métrica wallet_not_found_total{source="sqs"} no G6
+          // negócio terminal (ADR-004 Decision 7): ack + warn; wallet_not_found_total{source="sqs"} conta na borda
           await this.deleteMessage(message);
           logEvent('warn', 'consumer.wallet_not_found', context);
           return;
@@ -191,6 +204,7 @@ export class SqsWagerConsumer implements BackgroundWorker {
           await this.sendToDlq(message, action.errorCode, bodyMessageId, receiveCount);
           // só apaga depois do SendMessage confirmado; se o envio falhar, cai no catch e a mensagem volta
           await this.deleteMessage(message);
+          this.metrics.deadLettered(action.errorCode);
           logEvent('warn', 'consumer.dead_lettered', { ...context, errorCode: action.errorCode });
           return;
         case 'RETRY':
@@ -201,6 +215,7 @@ export class SqsWagerConsumer implements BackgroundWorker {
               VisibilityTimeout: action.delaySeconds,
             }),
           );
+          this.metrics.retried(action.reason);
           logEvent('warn', 'consumer.retry_scheduled', { ...context, reason: action.reason, delaySeconds: action.delaySeconds });
           return;
       }

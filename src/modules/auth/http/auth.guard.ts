@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { ForbiddenError, UnauthenticatedError } from '../../../application/errors';
 import { headerValue } from '../../../http/http-types';
 import { logEvent } from '../../../infrastructure/log';
+import { addLogContext } from '../../../infrastructure/log-context';
 import { hasAnyRole } from '../application/authorization';
 import type { Role } from '../application/principal';
 import { TOKEN_VERIFIER, type TokenVerifierPort } from '../application/token-verifier.port';
@@ -36,6 +37,7 @@ export class AuthGuard implements CanActivate {
 
     const principal = await this.verifier.verify(match[1]);
     req.principal = principal;
+    addLogContext({ providerId: principal.providerId });
 
     const required = this.reflector.getAllAndOverride<Role[] | undefined>(ROLES_KEY, targets);
     if (required === undefined || required.length === 0 || !hasAnyRole(principal, required)) {

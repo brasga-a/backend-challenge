@@ -256,7 +256,7 @@ Detalhes do envelope (G3):
 
 ## 13. Reconciliação
 
-`POST /wallets/:id/reconciliation` lê (sem lock, snapshot `REPEATABLE READ`) o saldo materializado e recalcula pelo ledger: `Σ CREDIT − Σ DEBIT`; também verifica a cadeia `entry[n].balance_before == entry[n-1].balance_after`. Divergência **não é corrigida**: log `level=error`, métrica `reconciliation_mismatch_total`, `consistent:false` na resposta.
+`POST /wallets/:id/reconciliation` lê (sem lock, snapshot `REPEATABLE READ`) o saldo materializado e recalcula pelo ledger: `Σ CREDIT − Σ DEBIT`; também verifica a cadeia `entry[n].balance_before == entry[n-1].balance_after`. Divergência **não é corrigida**: log `level=error`, métrica `reconciliation_mismatch_total`, `consistent:false` na resposta (200). `difference = storedBalance − calculatedBalance`; `consistent` exige diferença zero **e** cadeia íntegra (spec/03).
 
 ---
 
@@ -291,3 +291,6 @@ Detalhes do envelope (G3):
 - Fila de entrada sem autenticação por mensagem (canal interno confiável, ADR-011).
 - Outbox sem limite de tentativas: evento que nunca publica fica visível em `outbox_lag_seconds`/`outbox_publish_failures_total`, sem DLQ própria (ADR-005).
 - Ordem de eventos por agregado é aproximada; consumidores usam `walletVersion` e deduplicam por `eventId`.
+- `sqs_dlq_messages_total` conta só o envio explícito à DLQ; mensagens movidas pela redrive policy (transitório até `maxReceiveCount`) não são vistas pela app. Diagnóstico: `ApproximateNumberOfMessages` da DLQ (plano do G6, D9).
+- Instância só de workers (`HTTP_ENABLED=false`) não expõe `/metrics`; em dev e nos testes toda instância tem HTTP (plano do G6, D11).
+- Métricas por processo: cada instância expõe as suas; agregação é papel do Prometheus (não incluído no compose).

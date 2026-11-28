@@ -44,6 +44,8 @@ export const envSchema = z
     SQS_WAGER_DLQ_NAME: z.string().endsWith('.fifo'),
     SQS_EVENTS_QUEUE_NAME: z.string().endsWith('.fifo'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']),
+    /** Campo `instanceId` dos logs (design/03; plano do G6, D4). Ausente → `<hostname>-<pid>`. */
+    INSTANCE_ID: z.string().min(1).max(64).optional(),
     HTTP_ENABLED: booleanFlag,
     CONSUMER_ENABLED: booleanFlag,
     OUTBOX_ENABLED: booleanFlag,

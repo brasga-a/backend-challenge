@@ -69,6 +69,83 @@ export interface Repositories {
   inbox: InboxRepository;
 }
 
+/**
+ * Retrato de uma wallet para a reconciliação (design/01 § ReconcileWalletUseCase), lido numa transação
+ * `REPEATABLE READ READ ONLY`. Valores como string (numeric → string → Money.fromStored, ADR-002 R6).
+ */
+export interface ReconciliationSnapshot {
+  walletId: string;
+  currency: string;
+  storedAmount: string;
+  walletVersion: number;
+  /** Σ CREDIT − Σ DEBIT com escala 2; só confiável quando `aggregateInRange`. */
+  calculatedAmount: string;
+  /** |Σ| cabe em numeric(20,2) (D14). */
+  aggregateInRange: boolean;
+  entryCount: number;
+  firstVersion: number | null;
+  firstKind: string | null;
+  firstBalanceBefore: string | null;
+  lastVersion: number | null;
+  /** Lançamentos cujo `balance_before` ≠ `balance_after` do anterior. */
+  chainBreaks: number;
+  /** Lançamentos cuja versão ≠ anterior + 1. */
+  versionGaps: number;
+}
+
+/** Leitura da reconciliação; não altera nada. `undefined` = wallet inexistente. */
+export interface ReconciliationReader {
+  snapshot(walletId: string): Promise<ReconciliationSnapshot | undefined>;
+}
+
+/**
+ * Relógio monotônico para medir durações (plano do G6, D7): `Clock` é relógio de parede e pode andar para trás.
+ * Fica em `application/` porque `shared/` não muda no G6.
+ */
+export interface MonotonicClock {
+  /** Segundos desde um ponto arbitrário, só para subtrair. */
+  nowSeconds(): number;
+}
+
+export const PERFORMANCE_CLOCK: MonotonicClock = { nowSeconds: () => performance.now() / 1000 };
+
+/**
+ * Tempo do lock da wallet (ADR-001 R2; design/03): espera = duração do `SELECT … FOR UPDATE`; segurado = do
+ * lock até o fim da transação (commit ou rollback). `lockTimeout` = 55P03 (`wallet_lock_timeouts_total`).
+ */
+export interface LockObserver {
+  lockAcquired?(waitSeconds: number): void;
+  lockReleased?(holdSeconds: number): void;
+  lockTimeout?(): void;
+}
+
+/** Instantes de uma tentativa, preenchidos dentro da transação e lidos fora dela. */
+export class LockTiming {
+  private acquiredAt: number | undefined;
+
+  constructor(
+    private readonly clock: MonotonicClock,
+    private readonly observer: LockObserver,
+  ) {}
+
+  /** Mede o `lockById` e marca o instante do lock. Sem linha (`undefined`), não há lock: nada é medido. */
+  async lock<T>(acquire: () => Promise<T | undefined>): Promise<T | undefined> {
+    const start = this.clock.nowSeconds();
+    const result = await acquire();
+    if (result === undefined) return result;
+    this.acquiredAt = this.clock.nowSeconds();
+    this.observer.lockAcquired?.(this.acquiredAt - start);
+    return result;
+  }
+
+  /** Chamado depois do fim da transação; não faz nada se o lock não foi obtido. */
+  released(): void {
+    if (this.acquiredAt === undefined) return;
+    this.observer.lockReleased?.(this.clock.nowSeconds() - this.acquiredAt);
+    this.acquiredAt = undefined;
+  }
+}
+
 export interface TransactionRunner {
   /**
    * Transação financeira: `em.fork()` novo, READ COMMITTED, `SET LOCAL lock_timeout = '2s'` e

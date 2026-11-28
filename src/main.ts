@@ -5,16 +5,19 @@ import { correlationMiddleware } from './http/correlation';
 import { HttpErrorFilter } from './http/error.filter';
 import { APP_CONFIG } from './config/config.module';
 import type { AppConfig } from './config/env.schema';
-import { logEvent } from './infrastructure/log';
+import { configureLogger, logEvent } from './infrastructure/log';
+import { PinoNestLogger } from './infrastructure/nest-logger';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  app.useLogger(new PinoNestLogger());
   app.enableShutdownHooks();
   app.use(correlationMiddleware);
   app.useGlobalFilters(new HttpErrorFilter());
   const config = app.get<AppConfig>(APP_CONFIG);
+  configureLogger({ level: config.LOG_LEVEL, instanceId: config.INSTANCE_ID });
   if (config.FAULT_INJECT !== undefined) {
-    console.warn(`FAULT_INJECT ativo: ${config.FAULT_INJECT}`);
+    logEvent('warn', 'fault.enabled', { point: config.FAULT_INJECT });
   }
   const roles = {
     http: config.HTTP_ENABLED,
@@ -24,7 +27,6 @@ async function bootstrap(): Promise<void> {
   };
   if (config.HTTP_ENABLED) {
     await app.listen(config.PORT);
-    console.log(`app ouvindo na porta ${config.PORT} (NODE_ENV=${config.NODE_ENV})`);
   } else {
     // sem HTTP (design/02; plano do G4, D6): só os workers; a prontidão sai no stdout
     await app.init();
