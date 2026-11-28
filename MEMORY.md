@@ -97,3 +97,9 @@
 - Evidência: `bun run migration:up` → Applied Migration0001Initial · `migration:down` → Reverted, executadas [] · `migration:up` → Applied · `migration:up` de novo → nada a fazer · `psql \dt` → wallets, wager_transactions, wallet_ledger_entries, inbox_messages, outbox_messages, mikro_orm_migrations · `env NODE_ENV=test DATABASE_URL=…:5432/wagering bun scripts/migrate.ts down` → abortado, exit 1 · `bun run typecheck` OK.
 - Commit: `feat(g1): mikroorm e migration 0001`
 - Pendências: passo 4 do plano (`test:schema`).
+
+### 2026-11-28 07:10 BRT · Claude · G1 passo 8 (`test:schema` seguro)
+- Feito: `scripts/test-schema.ts` (aborta sem executar SQL se `DATABASE_URL` não contiver `:55432/wagering_test`; `psql` via `docker compose -f docker-compose.test.yml exec -T postgres` com o arquivo no stdin; exige `SCHEMA CHECK: ALL PASSED`); `test:schema` = `bun --env-file=.env.test scripts/test-schema.ts`. Metade A do critério de saída fechada.
+- Evidência: `bun run test:schema` → 22 checagens `NOTICE: ok [235xx]`, `SCHEMA CHECK: ALL PASSED`, exit 0 · `env DATABASE_URL=postgres://wagering:wagering@localhost:5432/wagering bun run scripts/test-schema.ts` → abortado sem executar SQL, exit 1.
+- Commit: `feat(g1): test:schema só no banco de testes`
+- Pendências: passo 5 do plano (bootstrap Nest + config zod).
