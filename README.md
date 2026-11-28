@@ -1,3 +1,139 @@
+# Distributed Wagering Processor — guia do projeto
+
+Serviço financeiro que processa apostas (`BET`, `WIN`, `LOSS`, `REFUND`, `ROLLBACK`) vindas de vários provedores por **HTTP** e por **SQS**, com saldo materializado, ledger imutável, idempotência persistente, inbox/outbox transacionais e correção com várias instâncias ao mesmo tempo. Stack: Bun, TypeScript estrito, NestJS, PostgreSQL 16, MikroORM, SQS no LocalStack, Keycloak, Docker Compose.
+
+> Este arquivo tem duas partes: este **guia** (setup, comandos, decisões de interpretação) e, mais abaixo, o **[enunciado original do desafio](#enunciado-do-desafio-original)**, sem nenhuma alteração. As decisões técnicas estão no [`ARCHITECTURE.md`](ARCHITECTURE.md) e nas [ADRs](docs/adrs/README.md).
+
+**Estado:** gates G0–G7 concluídos ([roadmap](docs/gates/roadmap.md)). Evidência de cada gate em [`docs/reviews/`](docs/reviews/) (`evidencia-g3` … `evidencia-g7`).
+
+## Pré-requisitos
+
+- Docker com Compose v2.
+- Bun 1.4.x (`bun --version`).
+- Portas livres no host: compose de testes `55432` (PG), `14566` (LocalStack), `18080`/`19000` (Keycloak); compose de dev `5432`, `4566`, `8080`/`9000` e `3000-3002` para as 3 réplicas da app. A faixa da app muda com `APP_PORTS` (ex.: `env APP_PORTS=3100-3102 docker compose up …`).
+
+Todos os comandos abaixo funcionam em **fish e bash** (sem `export` nem `source`; o env dos testes vem de `.env.test` pelos scripts do `package.json`).
+
+## Setup e testes
+
+```
+bun install
+
+# infraestrutura de testes (PostgreSQL, LocalStack, Keycloak; ADR-008)
+docker compose -f docker-compose.test.yml up -d --wait
+bun run migration:up          # 0001 e 0002; bun run migration:down reverte até zero (só no banco de testes)
+bun run test:schema           # constraints do schema direto no SQL
+
+bun run test:unit             # domínio, regras, Money, hash canônico (sem infraestrutura)
+bun run test:integration      # PostgreSQL e LocalStack reais
+bun run test:concurrency      # C1–C8 do README §13 (paralelismo real, 3 processos, crash, restart)
+bun run test                  # unit + integração + concorrência num comando
+
+bun run typecheck             # código (tsc estrito)
+bun run typecheck:tests       # testes
+bun run check:domain-purity   # domain/ sem NestJS, MikroORM, pg, AWS SDK
+
+# do zero (como no critério de saída do G7)
+docker compose -f docker-compose.test.yml down -v
+```
+
+Todo teste de integração e concorrência termina em `assertLedgerConsistent` (`wallet.balance` igual ao saldo reconstruído pelo ledger, cadeia `balance_before/after` contínua, versões contíguas).
+
+## Ambiente de dev com 3 instâncias
+
+```
+docker compose up -d --wait --scale app=3
+bun run smoke                 # roteiro de demonstração contra as 3 réplicas
+```
+
+O serviço `migrate` roda as migrations uma vez antes das réplicas subirem. Cada réplica tem HTTP, consumer SQS, publisher da outbox e worker de pendências ligados; elas disputam o trabalho pelo banco (`FOR UPDATE` por wallet, `SKIP LOCKED` na outbox). Se a porta 3000 estiver ocupada: `env APP_PORTS=3100-3102 docker compose up -d --wait --scale app=3` e `bun run smoke --base-port 3100`.
+
+O `bun run smoke` busca os tokens, confere health, cria wallets, faz BET, replay (200 + `idempotentReplay:true`), conflito de idempotência (409), o cenário 100.00 com duas BETs de 80.00 (uma 201, uma 422 `INSUFFICIENT_FUNDS`), REFUND antes da BET (202 → aplicado pelo worker), BET pela fila SQS, reconciliação e `/metrics`, alternando as réplicas.
+
+## Credenciais de desenvolvimento (só ambiente local)
+
+Keycloak com o realm `wagering` importado de [`infra/keycloak/realm.json`](infra/keycloak/realm.json) (ADR-006, `client_credentials`):
+
+| Client | Secret | Papel | Pode |
+|---|---|---|---|
+| `provider-a` | `provider-a-dev-secret` | `provider` | enviar transações como `provider-a`, ler as próprias |
+| `provider-b` | `provider-b-dev-secret` | `provider` | idem para `provider-b` |
+| `operator-cli` | `operator-cli-dev-secret` | `operator` | criar wallets, ler wallet/ledger/qualquer transação, reconciliar |
+
+Admin do Keycloak: `admin` / `admin` em `http://localhost:8080`. Health e `/metrics` não exigem token.
+
+Token e uma chamada à mão (cole o `access_token` no lugar de `<token>`):
+
+```
+curl -s -d grant_type=client_credentials -d client_id=operator-cli -d client_secret=operator-cli-dev-secret http://localhost:8080/realms/wagering/protocol/openid-connect/token
+
+curl -s -X POST http://localhost:3000/wallets -H 'content-type: application/json' -H 'authorization: Bearer <token>' -d '{"playerId":"0192f28f-5dc0-7d58-bdb2-814ad6a0f4a1","initialBalance":{"amount":"1000.00","currency":"BRL"}}'
+```
+
+## API e mensageria
+
+| Rota | Papel | Notas |
+|---|---|---|
+| `POST /wallets` | operator | saldo inicial > 0 gera `OPENING` + CREDIT na mesma transação |
+| `GET /wallets/:id`, `GET /wallets/:id/ledger?cursor=&limit=` | operator | cursor opaco e estável |
+| `POST /wagering/transactions` (header `Idempotency-Key`) | provider | `providerId` do corpo = o do token |
+| `GET /wagering/transactions/:id` | provider (só as próprias) ou operator | outro provider → 404 |
+| `GET /providers/:providerId/wagering/transactions/:externalId` | idem | |
+| `POST /wallets/:id/reconciliation` | operator | nunca corrige; divergência → `consistent:false` + log `error` + métrica |
+| `GET /health/live`, `GET /health/ready` | aberto | ready = PostgreSQL e SQS alcançáveis |
+| `GET /metrics` | aberto | Prometheus; lista em [`design/03`](docs/design/03-observability.md) |
+
+Status HTTP (iguais em todos os endpoints, [`spec/03`](docs/spec/03-api.md) e [ADR-010](docs/adrs/ADR-010-error-contract.md)): 201 aplicada · 200 replay/leitura · 202 aguardando referência · 400 payload inválido · 401/403 auth · 404 · 409 conflito de idempotência ou wallet duplicada · 422 rejeição de negócio (com `failureCode`) · 500 `FAILED` · 503 transitório (`retryable:true`, `Retry-After`).
+
+Fila: `wager-transactions.fifo` (DLQ `wager-transactions-dlq.fifo`, `maxReceiveCount` 5), mensagem no formato do README §10; eventos publicados pela outbox em `wagering-events.fifo` ([`spec/04`](docs/spec/04-messaging.md)). Para mandar uma mensagem à mão no dev, `docker compose exec localstack awslocal sqs send-message …` com `--message-group-id` e `--message-deduplication-id` (o `bun run smoke` faz isso pelo SDK).
+
+## Teste de carga
+
+```
+docker compose -f docker-compose.test.yml up -d --wait
+bun run test:load                                   # 3 cenários, ~5 min
+bun run test:load --scenario hot --duration 30      # distributed | hot | single | all
+```
+
+Sobe as instâncias por `Bun.spawn` contra o compose de testes, gera BET/WIN/LOSS/REFUND (60/30/5/5) por HTTP em laço fechado, mede no cliente e no `/metrics`, e **invalida a rodada** se o ledger, a reconciliação ou a idempotência falharem. Metodologia, números e análise: [`test/load/REPORT.md`](test/load/REPORT.md).
+
+Resultado da rodada oficial (4 vCPU compartilhadas por app, banco e gerador): **355 ops/s** com 3 instâncias e 100 wallets (p99 241 ms), **124 ops/s** numa wallet só (hot wallet, p99 423 ms), 0 erros 5xx, 0 conflitos e ledger/reconciliação consistentes em todas as wallets. O gargalo encontrado foi a **outbox** (≈ 40 eventos/s por instância, lag de minutos sob carga contínua, nenhum evento perdido), registrado como limitação e proposta na [ADR-012](docs/adrs/ADR-012-outbox-throughput.md).
+
+## Interpretações adotadas
+
+O enunciado deixa alguns pontos em aberto; estas foram as escolhas (detalhe e justificativa no [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 e nas ADRs):
+
+1. **Uma reversão por referência, de qualquer tipo** ([ADR-007](docs/adrs/ADR-007-single-reversal-per-reference.md)): BET já revertida por REFUND não aceita ROLLBACK (e vice-versa) → `ALREADY_REVERSED`, garantido por índice único parcial no schema.
+2. **REFUND/ROLLBACK de BET já liquidada por WIN é aceito**; não existe `REFERENCE_ALREADY_SETTLED` (limitação registrada).
+3. **Escala estrita de 2 casas, sem normalizar** ([ADR-003](docs/adrs/ADR-003-money-bigint-strict-scale.md)): `"25"` e `"25.5"` são recusados (400), para o mesmo valor ter uma única representação no `payloadHash`.
+4. **Mesmo `externalTransactionId` com outra `Idempotency-Key` → 409 `IDEMPOTENCY_CONFLICT`** ([ADR-004](docs/adrs/ADR-004-idempotency-two-layers.md)); replay devolve o estado persistido, inclusive o saldo observado na decisão.
+5. **Wallet inexistente → 422 `WALLET_NOT_FOUND` sem reservar a key**; pela fila: ack + log `warn` + `wallet_not_found_total` ([ADR-011](docs/adrs/ADR-011-sqs-consumer.md)).
+6. **WIN/LOSS com referência ainda ausente → `PENDING_REFERENCE`**, como as reversões; o worker reprocessa com backoff exponencial (1 s → 5 min, 12 tentativas ou 1 h) e esgota em `REJECTED` `REFERENCE_NOT_FOUND` ([ADR-009](docs/adrs/ADR-009-pending-reference-retry.md)).
+7. **ROLLBACK que deixaria saldo negativo → `REVERSAL_INSUFFICIENT_FUNDS`**, distinto de `INSUFFICIENT_FUNDS`.
+8. **Reconciliação com divergência responde 200 com `consistent:false`** (é resultado, não erro); `difference = storedBalance − calculatedBalance` e `consistent` também exige a cadeia do ledger íntegra.
+9. **Lock pessimista por wallet** (`SELECT … FOR UPDATE`, `lock_timeout` 2 s → 503) em vez de lock otimista ([ADR-001](docs/adrs/ADR-001-pessimistic-wallet-lock.md)).
+
+## Mapa da documentação
+
+| Onde | O quê |
+|---|---|
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | decisões, trade-offs, limitações conhecidas |
+| [`docs/adrs/`](docs/adrs/README.md) | 11 ADRs (fonte da verdade das decisões; o enunciado valida as ADRs) |
+| [`docs/spec/`](docs/spec/) | domínio, banco, HTTP, mensageria, auth |
+| [`docs/design/`](docs/design/) | use cases, mensageria, observabilidade, testes |
+| [`docs/invariantes/`](docs/invariantes/README.md) | invariantes com a prova de cada uma |
+| [`docs/gates/`](docs/gates/README.md) | roadmap por gate, handoff, [checklist do enunciado](docs/gates/validation-checklist.md) |
+| [`docs/plans/`](docs/plans/), [`docs/reviews/`](docs/reviews/) | plano de cada gate, revisões e evidências |
+| [`AGENTS.md`](AGENTS.md), [`MEMORY.md`](MEMORY.md) | regras para os agentes de código e o log das sessões |
+
+**Como foi construído:** documentação primeiro (ADRs, specs, design, invariantes) e implementação por gates, cada um com plano aprovado, evidência reproduzível e merge por PR. O código foi escrito e revisado com agentes de IA (Claude como implementador e revisor, ChatGPT como revisão independente), seguindo o [`AGENTS.md`](AGENTS.md); o histórico do git mostra essa evolução sem squash.
+
+---
+
+# Enunciado do desafio (original)
+
+> Texto original do desafio, mantido sem alterações. As referências "README §N" no restante da documentação apontam para as seções abaixo.
+
 # Technical Challenge — Distributed Wagering Processor
 
 ## Bem-vindo à Jungle Gaming 🦧
