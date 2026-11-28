@@ -36,6 +36,7 @@
 - LocalStack `4.14.0` (build 2026-02-26) sobe sem token de conta; tags mais novas não testadas. Healthcheck em `/_localstack/init/ready` (`"completed": true`).
 - Imagem do Keycloak não tem `curl`: healthcheck via `/dev/tcp` do bash na porta 9000.
 - **Não use `pkill -f main.ts`**: casa com processos de outros containers da máquina (derrubou `agentes-agentes-1`, que reiniciou sozinho). Pare a app pelo PID.
+- A outbox é uma só no banco de teste: num arquivo com duas apps, só uma pode ter `OUTBOX_ENABLED`, senão o publisher da outra publica os eventos do teste na própria fila (o teste de "fila apagada" nunca falha).
 - PG/SQS recusando conexão viram `AggregateError` (IPv4+IPv6) no Bun; o health mostra o `code` do 1º erro.
 - Nesta máquina a porta 3000 do host está ocupada (`agentes-agentes-1` em 127.0.0.1:3000): o compose de dev aceita `env APP_PORTS=3100-3102 docker compose up …` (padrão `3000-3002`).
 - `design/01` passos 5–6: ledger precisa ser inserido **depois** da tx (FK imediata) — R06.
@@ -135,3 +136,9 @@
 - Evidência: `bun run test:unit` → 405 pass (novos: `wager-metrics` confere nomes/tipos/labels contra a tabela, `instrumented-wager-processor`, `lock-timing`); `test/integration/metrics-http.test.ts` 5 pass; process-wager, pending-*, consumer-* 29 pass; typecheck, typecheck:tests e check:domain-purity OK.
 - Commit: `feat(g6): métricas prometheus em /metrics`
 - Pendências: passos 3–5.
+
+### 2026-11-28 16:25 BRT · Claude · G6 passo 3 (G6.2, parte 2)
+- Feito: consumer conta `sqs_retries_total{reason}` e `sqs_dlq_messages_total{reason=errorCode}` (só depois do envio à DLQ confirmado); wallet inexistente e conflito pela fila contam na borda (`InstrumentedWagerProcessor`), não no consumer, para não contar duas vezes. Publisher → `outbox_publish_failures_total`. `MetricsSampler` (5 s, D10) só com OUTBOX_ENABLED/PENDING_WORKER_ENABLED. C5 passa a conferir `inbox_duplicates_total` = 1 na instância sobrevivente (a linha de texto antiga do gancho virou o evento `inbox.duplicate`).
+- Evidência: `test/integration/metrics-messaging.test.ts` 7 pass; `c5-crash-before-ack` 1 pass; `bun run test:unit` 405 pass; typecheck e typecheck:tests OK.
+- Commit: `feat(g6): métricas de fila, outbox e pendências`
+- Pendências: passos 4–5.

@@ -3,6 +3,7 @@ import { startApp } from '../support/app';
 import { assertLedgerConsistent } from '../support/assert-ledger-consistent';
 import { testDb } from '../support/db';
 import { createWalletHttp } from '../support/http';
+import { metricValue, readMetrics } from '../support/metrics';
 import { balanceOf, inboxRow, ledgerCount, newMessage, txCount } from '../support/messaging';
 import { pollUntil } from '../support/poll';
 import { type RunQueues, createScopedQueues, deleteRunQueues, queueDepth, sendWagerMessage, testSqsClient } from '../support/sqs';
@@ -42,7 +43,11 @@ describe('C5: crash depois do commit e antes do ack', () => {
       );
       const ack = survivor.events('consumer.acked').find((e) => e['messageId'] === messageId);
       expect(ack?.['replay']).toBe(true);
-      expect(survivor.output()).toContain(`messageId ${messageId} repetido`); // gancho de inbox_duplicates_total (D1)
+      // design/04: a inbox detecta a duplicata e a instância sobrevivente conta em inbox_duplicates_total (G6)
+      expect(survivor.events('inbox.duplicate').some((e) => e['messageId'] === messageId)).toBe(true);
+      const metrics = await readMetrics(survivor.baseUrl);
+      expect(metricValue(metrics, 'inbox_duplicates_total')).toBe(1);
+      expect(metricValue(metrics, 'idempotent_replays_total', { source: 'sqs' })).toBe(1);
       expect(await txCount(w.walletId, 'BET')).toBe(1);
       expect(await ledgerCount(w.walletId)).toBe(2);
       expect(await balanceOf(w.walletId)).toBe('75.00');
