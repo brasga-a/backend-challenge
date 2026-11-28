@@ -1,3 +1,4 @@
+import type { InboxMessage } from '../modules/messaging/domain/inbox-message';
 import type { OutboxMessage } from '../modules/messaging/domain/outbox-message';
 import type { WagerTransaction } from '../modules/wagering/domain/wager-transaction';
 import type { WalletLedgerEntry } from '../modules/wallet/domain/ledger-entry';
@@ -26,10 +27,38 @@ export interface WagerTransactionRepository {
   insert(tx: WagerTransaction): Promise<void>;
   /** Já existe reversão PROCESSED para a referência (consultado sob o lock da wallet; ADR-007). */
   hasProcessedReversal(referenceTransactionId: string): Promise<boolean>;
+  /** `SELECT … FOR UPDATE` da transação (worker de pendências, depois do lock da wallet; ADR-009). */
+  lockById(id: string): Promise<WagerTransaction | undefined>;
+  /**
+   * Pendentes mais antigas da mesma `(provider, referência externa, wallet)`, em `(created_at, id)`, travadas
+   * (ADR-009 § Ordem entre pendentes; plano do G4, D5).
+   */
+  lockOlderPendingSiblings(tx: WagerTransaction): Promise<WagerTransaction[]>;
+  /** `UPDATE … WHERE id = ? AND status = 'PENDING_REFERENCE'`; affectedRows ≠ 1 → InvariantViolationError. */
+  updatePending(tx: WagerTransaction): Promise<void>;
+  /**
+   * Claim do worker (ADR-009 passo 1): pendentes vencidas `FOR UPDATE SKIP LOCKED`, lease gravado em
+   * `next_attempt_at` (truncado em milissegundos, para comparar com `Date`).
+   */
+  claimDuePending(limit: number, leaseMs: number): Promise<PendingClaim[]>;
+}
+
+export interface PendingClaim {
+  id: string;
+  walletId: string;
+  lease: Date;
 }
 
 export interface OutboxRepository {
   insertMany(messages: OutboxMessage[]): Promise<void>;
+}
+
+export interface InboxRepository {
+  /** `INSERT … ON CONFLICT DO NOTHING`: true se inseriu, false se o `(consumerName, messageId)` já existia. */
+  insertIfAbsent(message: InboxMessage): Promise<boolean>;
+  /** Hash de envelope gravado para o `(consumerName, messageId)` (ADR-004 Decision 1). */
+  findHash(consumerName: string, messageId: string): Promise<string | undefined>;
+  markProcessed(consumerName: string, messageId: string, at: Date): Promise<void>;
 }
 
 export interface Repositories {
@@ -37,6 +66,7 @@ export interface Repositories {
   ledger: LedgerRepository;
   transactions: WagerTransactionRepository;
   outbox: OutboxRepository;
+  inbox: InboxRepository;
 }
 
 export interface TransactionRunner {

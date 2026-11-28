@@ -89,14 +89,14 @@ Pré-requisitos R03–R08 e R15 **decididos e documentados** no F1 (ADR-001/002/
 ## G4 — Mensageria e falhas
 Pré-requisitos R09–R13 **decididos e documentados** no F2: ADR-004 (inbox), ADR-011 (destino por falha/DLQ/shutdown), ADR-005 (publisher por entrada, lote 10), ADR-009 (lease/TTL), spec/04 (eventos v1).
 
-1. [ ] Consumer SQS chamando o **mesmo** use case; inbox na mesma tx; ack só pós-commit.
-2. [ ] Classificação de erro: negócio / transitório / permanente; limite de tentativas; DLQ.
-3. [ ] Shutdown gracioso (SIGTERM drena mensagens em voo).
-4. [ ] `OutboxPublisher` com `FOR UPDATE SKIP LOCKED` (ADR-005); `published_at` só por evento confirmado.
-5. [ ] `PendingReferenceWorker` com backoff, limite, TTL e evento.
-6. [ ] Fault injection (`FAULT_INJECT=crash_after_commit_before_ack` etc.).
-7. [ ] Integração: redelivery, retry/DLQ, publishers concorrentes, restart.
-8. [ ] **Evidência G4:** C4–C8 verdes + `assertLedgerConsistent`.
+1. [x] Consumer SQS chamando o **mesmo** use case; inbox na mesma tx; ack só pós-commit.
+2. [x] Classificação de erro: negócio / transitório / permanente; limite de tentativas; DLQ.
+3. [x] Shutdown gracioso (SIGTERM drena mensagens em voo).
+4. [x] `OutboxPublisher` com `FOR UPDATE SKIP LOCKED` (ADR-005); `published_at` só por evento confirmado.
+5. [x] `PendingReferenceWorker` com backoff, limite, TTL e evento.
+6. [x] Fault injection (`FAULT_INJECT=crash_after_commit_before_ack` etc.).
+7. [x] Integração: redelivery, retry/DLQ, publishers concorrentes, restart.
+8. [x] **Evidência G4:** C4–C8 verdes + `assertLedgerConsistent`.
 
 ## G5 — Auth (cortável)
 Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transações, 404 para outras; wallet/ledger só `operator`). Se G5 for cortado: `AuthGuard` no-op atrás de `TokenVerifierPort` + desenho documentado no ARCHITECTURE (README §2).
