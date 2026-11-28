@@ -14,7 +14,7 @@
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** G3 passo 8: integração da API
+- **Próximo passo:** G3 passo 9: concorrência C1–C3 e evidência do gate
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: testes unitários rodam numa cópia na nuvem e o push sai por bundle
 
@@ -115,3 +115,9 @@
 - Evidência: typecheck OK; test:unit 298 pass; test:integration 44 pass (inclui api.test.ts do passo 8); check:domain-purity OK
 - Commit: feat(g3): api http
 - Pendências: pergunta ao arquiteto: a taxonomia da ADR-010 não tem código para 404 (usamos NOT_FOUND, já previsto em errors.ts)
+
+### 2026-11-28 10:52 BRT · Claude · G3 passo 8 (G3.8)
+- Feito: test/integration/api.test.ts com a app real (Bun.spawn): fail_before_commit sem nada persistido, 409 (key com payload diferente e externalId com outra key), 422 nova e replay, WALLET_NOT_FOUND 422 sem transactionId, 400 (campo extra, 25.5, number, sem header, header vazio, header > 200, OPENING, REFUND sem referência, JSON inválido), 503 LOCK_TIMEOUT com Retry-After, 500 FAILED por trigger de teste e replay 500, 202 PENDING_REFERENCE
+- Evidência: test:integration 44 pass (10 arquivos); typecheck:tests OK
+- Commit: test(g3): integração da api
+- Pendências: nenhuma
