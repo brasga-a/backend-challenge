@@ -77,3 +77,9 @@
 - Evidência: só documentação; nada implementado.
 - Commit: não commitado.
 - Pendências: arquiteto aprovar o plano e E1–E7; definir branch de código (discussão main/code/docs).
+
+### 2026-11-28 06:50 BRT · Claude · G1 passo 1 (dependências)
+- Feito: plano G1 aprovado (E1–E7) e commitado na branch `g1-infra`. `bun add`: @nestjs/{core,common,platform-express} 12.6.3, reflect-metadata 0.2.2, rxjs 7.8.2, @mikro-orm/{core,postgresql,migrations} 6.6.20, @aws-sdk/client-sqs 3.1179.0, pino 10.4.0, nestjs-pino 5.3.2, prom-client 15.1.3, jose 6.2.18, zod 4.6.7; dev: typescript 7.0.2, @types/bun 1.4.5. `tsconfig`: `types: ["bun"]`, `include` com `scripts/**` e `migrations/**` (E6). `bun.lock` versionado.
+- Evidência: `bun run typecheck` → sem erros · `bun run test:unit` → 153 pass, 0 fail · `bun run check:domain-purity` → OK (17 files).
+- Commit: `chore(g1): dependências e tsconfig bun`
+- Pendências: passo 2 (compose de testes + filas).

@@ -57,9 +57,9 @@ Fora da revisão:
 
 ## G1 — Infra e esqueleto 🔨
 Pré-requisitos: ~~R01~~ e ~~R02~~ resolvidos no `handoff.md` em 2026-11-28 (F0 do plano de correção).
-Plano detalhado (arquivos, ordem, evidências): [`../plans/2026-11-28-plano-g1.md`](../plans/2026-11-28-plano-g1.md) — aguardando aprovação.
+Plano detalhado (arquivos, ordem, evidências): [`../plans/2026-11-28-plano-g1.md`](../plans/2026-11-28-plano-g1.md) — aprovado (E1–E7) em 2026-11-28 06:47 BRT.
 
-1. [ ] Dependências: `bun add` NestJS (core, common, platform-express), MikroORM (core, postgresql, migrations), `@aws-sdk/client-sqs`, `pino`, `nestjs-pino`, `prom-client`, `jose`, `zod`; dev: `typescript`, `@types/bun`. `tsconfig`: `"types": ["bun"]`. → `bun run typecheck`
+1. [x] Dependências: `bun add` NestJS (core, common, platform-express), MikroORM (core, postgresql, migrations), `@aws-sdk/client-sqs`, `pino`, `nestjs-pino`, `prom-client`, `jose`, `zod`; dev: `typescript`, `@types/bun`. `tsconfig`: `"types": ["bun"]`. → `bun run typecheck`
 2. [ ] `docker-compose.yml` (dev): postgres 16, localstack (sqs), keycloak 26 (`start-dev --import-realm`, realm mínimo), app escalável; healthchecks + `depends_on: service_healthy`. → `docker compose up -d --wait`
 3. [ ] `docker-compose.test.yml` (ADR-008): `name: wagering-test`, só infra, portas/volumes próprios. → `docker compose -f docker-compose.test.yml up -d --wait`
 4. [ ] `infra/localstack/init-sqs.sh`: `wager-transactions.fifo`, `wager-transactions-dlq.fifo` (redrive `maxReceiveCount=5`), `wagering-events.fifo`. → `awslocal sqs list-queues`
