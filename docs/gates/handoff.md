@@ -5,6 +5,7 @@
 > Atualizado em 2026-11-28 11:38 BRT por pedido escrito do arquiteto ("Aprovo do D1 a D12, pode alterar o handoff e implementar"): plano do G4 aprovado.
 > Atualizado em 2026-11-28 14:34 BRT por pedido escrito do arquiteto ("aprovo e pode editar o handoff"), após o merge do G4 na `main` (PR #4): plano do G5 aprovado.
 > Atualizado em 2026-11-28 15:28 BRT por pedido escrito do arquiteto ("Aprovo, pode alterar o handoff e implementar"), após o merge do G5 na `main` (PR #5, `4b7d53f`): plano do G6 aprovado.
+> Atualizado em 2026-11-28 16:16 BRT por pedido escrito do arquiteto ("aprovo e pode alterar o handoff e implementar"): plano do G7 aprovado. O G6 está implementado no PR #6, ainda não mergeado; o G7 parte da branch `g6-observability` e será atualizado com a `main` (merge) depois do merge do #6.
 
 ## Estado
 
@@ -17,39 +18,36 @@
 | G3 persistência + HTTP | ✅ fechado — merge na `main` (PR #3); evidência em `docs/reviews/2026-11-28-evidencia-g3.md` |
 | G4 mensageria e falhas | ✅ fechado — merge na `main` (PR #4, `674d3bd`); evidência em `docs/reviews/2026-11-28-evidencia-g4.md` |
 | G5 auth | ✅ fechado — merge na `main` (PR #5, `4b7d53f`); evidência em `docs/reviews/2026-11-28-evidencia-g5.md` |
-| **G6 observabilidade + reconciliação** | 🔨 **autorizado agora** (branch `g6-observability`) |
+| G6 observabilidade + reconciliação | ✅ implementado — PR #6 (branch `g6-observability`) aguardando merge; evidência em `docs/reviews/2026-11-28-evidencia-g6.md` |
+| **G7 entrega** | 🔨 **autorizado agora** (branch `g7-delivery`) |
 
-## G6 — Observabilidade e reconciliação (autorizado)
+## G7 — Entrega (autorizado)
 
-Passo a passo: `roadmap.md` § G6 (G6.1–G6.4). Decisões já tomadas: `design/03-observability.md` (lista única de métricas, campos de log, redação), `design/01` § ReconcileWalletUseCase, `spec/03`, ADR-001 R2 (lock wait/hold), ADR-005 (gauges em intervalo próprio). Plano aprovado: [`docs/plans/2026-11-28-plano-g6.md`](../plans/2026-11-28-plano-g6.md) (D1–D14 na recomendação).
+Passo a passo: `roadmap.md` § G7 (G7.1–G7.5) e F3.6 do plano de correção. Decisões: `design/04` § Carga, README §14, ADR-008. Plano aprovado: [`docs/plans/2026-11-28-plano-g7.md`](../plans/2026-11-28-plano-g7.md) (D1–D16 na recomendação).
 
 ### Fazer
-- Logs pino JSON com contexto por `AsyncLocalStorage` (`correlationId`, `messageId`, `transactionId`, `walletId`, `providerId`, `instanceId`) e `redact` (D1–D4); `correlationId` da fila = `messageId` (`design/03`); linha `wager.decided`.
-- Métricas de `design/03` em `GET /metrics` com `Registry` próprio, ganchos do G4 ligados, tempo de lock por `MonotonicClock` (D5–D9, D12).
-- Gauges da outbox e das pendências em `MetricsSampler` de 5 s (D10).
-- `POST /wallets/:walletId/reconciliation` (`operator`) em `REPEATABLE READ READ ONLY`, sem corrigir nada; divergência → log `error` + `reconciliation_mismatch_total` + `consistent:false` (D13, D14).
+- `bun run test:load` (3 cenários: distribuído, hot wallet, 1 instância; laço fechado, só HTTP, sem retry; validação de ledger e reconciliação no fim) e `test/load/REPORT.md` com ambiente, metodologia, throughput, p50/p95/p99, erros por status, lock wait/timeouts, outbox lag e análise (D1–D12).
+- `EXPLAIN` da outbox e conferência dos gatilhos da ADR-001/002/005 só como medição (D16).
+- `bun run smoke` contra o compose de dev (D15).
+- README do projeto no topo, com o enunciado intacto embaixo (D14, F3.6).
+- ARCHITECTURE com o que mudou e limitações reais; `validation-checklist.md` com "Implementado".
+- `bun run test` como suíte completa (D13).
 
 ### Pode tocar
-- `src/infrastructure/` (log, contexto, workers), `src/modules/observability/` (novo `metrics/`), `src/http/`, `main.ts`, `app.module.ts`, controllers.
-- `src/application/ports.ts` (porta `MonotonicClock`, runner de snapshot, repositório de reconciliação), use cases da `application/` (só ganchos de observação e os arquivos novos), `src/database/transaction-runner.ts`, `src/modules/*/infrastructure/`, `src/modules/wallet/` fora de `domain/`.
-- `config/env.schema.ts`, `.env.test`, `.env.example`, `package.json` (remover `nestjs-pino`).
-- `test/support/`, testes novos, asserções de métrica em C1 e C5.
-- `design/03`, `spec/03` e `ARCHITECTURE` §13/§14/§16 para registrar D6, D9, D11, D13, D14.
+- `test/load/` (novo), `scripts/smoke-dev.ts` (novo), testes unitários novos das partes puras do gerador.
+- `package.json` (scripts `test`, `test:load`, `smoke`), `.gitignore`.
+- `README.md` (só acrescentar acima do enunciado), `ARCHITECTURE.md`, `docs/gates/validation-checklist.md`, `docs/gates/README.md` (G7 e checkboxes), `docs/design/04-testing.md` (tabela de comandos), `docs/reviews/2026-11-28-evidencia-g7.md`.
 
 ### Não fazer ainda
-README final e teste de carga (G7), índice novo da outbox (ADR-005 R7), Prometheus/Grafana no compose, OpenTelemetry, gauge de profundidade da DLQ, `/metrics` em instância sem HTTP.
+Índice novo da outbox, fast path de replay, pools separados, limite de tentativas da outbox, Prometheus/Grafana/OpenTelemetry, carga pela fila SQS.
 
 ### Não tocar
-`src/**/domain/**`, `src/shared/**`, os arquivos existentes de `test/unit/**` e as migrations. Mudança exige aprovação do arquiteto.
+`src/**` (nenhuma mudança de código de produção), migrations, arquivos existentes de `test/unit/**`, o texto do enunciado no `README.md`, ADRs (achado vira ADR **proposta** nova, não edição).
 
-### Regras específicas do G6
-- Nenhum token, header `Authorization`, corpo de request/mensagem ou valor monetário em log.
-- Nenhum `walletId`/`transactionId` em label de métrica.
-- Todo teste de integração e concorrência que cria wallet termina em `assertLedgerConsistent` (inclusive depois de restaurar a divergência forjada).
+### Regras específicas do G7
+- Nenhum `number` para dinheiro no gerador nem no smoke.
+- Rodada de carga com qualquer inconsistência de ledger ou 409 é inválida.
+- Números do relatório só da rodada oficial registrada (commit + ambiente).
 
 ### Critério de saída
-Compose de testes do zero:
-`docker compose -f docker-compose.test.yml down -v` → `up -d --wait` → `bun run migration:up` → `bun run test:schema` → `bun run test:unit` → `bun run test:integration` → `bun run test:concurrency` (C1–C8, C1 com delta `idempotent_replays_total = 49`) → `bun run typecheck` → `bun run typecheck:tests` → `bun run check:domain-purity`. Todos verdes; roadmap G6.1–G6.4 `[x]`.
-
-## Próximo: G7 (não autorizado ainda)
-Entrega: README do projeto, ARCHITECTURE final, teste de carga com relatório.
+Compose de testes do zero → `migration:up` → `test:schema` → `bun run test` (unit + integração + concorrência C1–C8) → `typecheck` → `typecheck:tests` → `check:domain-purity`, todos verdes; `bun run test:load` com os 3 cenários válidos; `bun run smoke` verde com `--scale app=3`; roadmap G7.1–G7.5 e G0/F3.6 `[x]`.

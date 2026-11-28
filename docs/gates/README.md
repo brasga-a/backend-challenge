@@ -27,12 +27,12 @@ Prioridade se o tempo apertar: G5 e a parte de carga do G7 são cortáveis (docu
 - [x] nenhum item OPEN que bloqueie G1–G4
 - [x] `AGENTS.md`/`CLAUDE.md` na raiz
 
-## G1 — Infra e esqueleto
-- [ ] `docker compose up -d --wait` sobe postgres, localstack (3 filas + redrive), keycloak, app
-- [ ] `bun install`, `tsconfig` com `strict: true`, `noUncheckedIndexedAccess: true`
-- [ ] NestJS bootando com Bun; `/health/live` 200; `/health/ready` 200 com deps e 503 sem postgres
-- [ ] MikroORM configurado; `bun run migration:up` e `migration:down` (até zero) funcionam
-- [ ] migrations = `spec/02-database.md` completo
+## G1 — Infra e esqueleto ✅ (evidência: Log do `MEMORY.md`, PR #2)
+- [x] `docker compose up -d --wait` sobe postgres, localstack (3 filas + redrive), keycloak, app
+- [x] `bun install`, `tsconfig` com `strict: true`, `noUncheckedIndexedAccess: true`
+- [x] NestJS bootando com Bun; `/health/live` 200; `/health/ready` 200 com deps e 503 sem postgres
+- [x] MikroORM configurado; `bun run migration:up` e `migration:down` (até zero) funcionam
+- [x] migrations = `spec/02-database.md` completo
 - **Evidência:** testes de schema de `spec/02-database.md` verdes
 
 ## G2 — Domínio ✅
@@ -41,29 +41,29 @@ Prioridade se o tempo apertar: G5 e a parte de carga do G7 são cortáveis (docu
 - [x] hash canônico
 - **Evidência:** `bun run test:unit` verde cobrindo todos os itens de "Unidade" do README §13 e INV-F01..F14, INV-S01, INV-S03
 
-## G3 — Persistência + HTTP
-- [ ] repositórios + mappers `rehydrate`
-- [ ] `CreateWalletUseCase`, `ProcessWagerTransactionUseCase`, consultas, ledger com cursor
-- [ ] mapeamento HTTP de `spec/03-api.md` com envelope de erro
+## G3 — Persistência + HTTP ✅ ([evidência](../reviews/2026-11-28-evidencia-g3.md))
+- [x] repositórios + mappers `rehydrate`
+- [x] `CreateWalletUseCase`, `ProcessWagerTransactionUseCase`, consultas, ledger com cursor
+- [x] mapeamento HTTP de `spec/03-api.md` com envelope de erro
 - **Evidência:** integração (atomicidade, 409/422/400/503) + **C1, C2, C3** verdes + `assertLedgerConsistent`
 
-## G4 — Mensageria e falhas
-- [ ] consumer, inbox, classificação de erro, DLQ, shutdown gracioso
-- [ ] OutboxPublisher, PendingReferenceWorker
-- [ ] fault injection
+## G4 — Mensageria e falhas ✅ ([evidência](../reviews/2026-11-28-evidencia-g4.md))
+- [x] consumer, inbox, classificação de erro, DLQ, shutdown gracioso
+- [x] OutboxPublisher, PendingReferenceWorker
+- [x] fault injection
 - **Evidência:** integração (inbox/redelivery, retry/DLQ, publishers concorrentes, restart) + **C4–C8** verdes
 
-## G5 — Auth
-- [ ] realm importado, guards, ownership de provider
+## G5 — Auth ✅ ([evidência](../reviews/2026-11-28-evidencia-g5.md))
+- [x] realm importado, guards, ownership de provider
 - **Evidência:** testes 401/403/200 de `spec/05-auth.md`; suíte G3/G4 continua verde com tokens reais
 
-## G6 — Observabilidade
-- [ ] logs com contexto e redação, métricas de `design/03-observability.md`, reconciliação
+## G6 — Observabilidade ✅ ([evidência](../reviews/2026-11-28-evidencia-g6.md))
+- [x] logs com contexto e redação, métricas de `design/03-observability.md`, reconciliação
 - **Evidência:** teste que lê `/metrics` após C1 e vê `idempotent_replays_total = 49`; teste de reconciliação com divergência forjada (via superuser) → `consistent:false` + métrica
 
-## G7 — Entrega
-- [ ] `bun run test:load` + `test/load/REPORT.md`
-- [ ] `README.md` do projeto: setup, comandos, credenciais de dev, como rodar 3 instâncias
-- [ ] `ARCHITECTURE.md` atualizado com o que mudou na implementação e limitações reais
-- [ ] auditoria: [`validation-checklist.md`](validation-checklist.md) sem item BLOCKER/MAJOR
-- **Evidência:** `docker compose -f docker-compose.test.yml down -v && docker compose -f docker-compose.test.yml up -d --wait && bun test` verde do zero (ADR-008); smoke manual com `docker compose up -d --wait --scale app=3`
+## G7 — Entrega ✅ ([evidência](../reviews/2026-11-28-evidencia-g7.md))
+- [x] `bun run test:load` + `test/load/REPORT.md`
+- [x] `README.md` do projeto: setup, comandos, credenciais de dev, como rodar 3 instâncias
+- [x] `ARCHITECTURE.md` atualizado com o que mudou na implementação e limitações reais
+- [x] auditoria: [`validation-checklist.md`](validation-checklist.md) sem item BLOCKER/MAJOR
+- **Evidência:** compose de testes `down -v` → `up -d --wait` → `migration:up` → `test:schema` → `bun run test` verde do zero (ADR-008; `bun test` puro não carrega o preload nem o timeout, plano do G7 D13); `bun run smoke` com `docker compose up -d --wait --scale app=3`

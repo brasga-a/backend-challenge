@@ -36,12 +36,12 @@
 |---|---|---|
 | Runtime | Bun 1.x | obrigatório |
 | Framework | NestJS | obrigatório; DI facilita portas/adaptadores |
-| ORM | **MikroORM** | Unit of Work + Identity Map explícitos, `em.transactional()`, `LockMode.PESSIMISTIC_WRITE`. Preferência do avaliador |
+| ORM | **MikroORM** 6 | Unit of Work + Identity Map explícitos, `em.transactional()` com `em.fork()` por operação. Preferência do avaliador. O lock da wallet é `SELECT … FOR UPDATE` explícito (ADR-002), não `LockMode`, para o SQL ficar visível e o `lock_timeout` valer |
 | Banco | PostgreSQL 16 | `numeric` exato, `FOR UPDATE`, `SKIP LOCKED`, constraints/triggers |
 | Mensageria | SQS via **LocalStack** | obrigatório; FIFO + DLQ com redrive |
 | IdP | **Keycloak** (Docker Compose, realm importado) | IdP externo, sobe com `docker compose up`, OAuth2 client credentials para máquinas |
-| Logs | pino (JSON) | estruturado, rápido |
-| Métricas | prom-client (`/metrics`) | padrão Prometheus |
+| Logs | pino 10 (JSON), direto, sem `nestjs-pino` | estruturado, rápido; contexto por `AsyncLocalStorage` próprio também fora do HTTP (consumer, workers) — plano do G6, D1 |
+| Métricas | prom-client 15 (`/metrics`, `Registry` próprio) | padrão Prometheus; só `src/modules/observability/metrics/` importa o `prom-client` |
 | JWT | `jose` (JWKS remoto com cache) | validação local, sem round-trip por request |
 
 ---
@@ -50,17 +50,25 @@
 
 ```
 src/
-  shared/            Money, erros de domínio, Clock, IdGenerator, Result
+  shared/            Money, erros de domínio, hash canônico, backoff, portas Clock/IdGenerator (puros)
+  application/       portas da aplicação (TransactionRunner, repositórios, observers, MonotonicClock), erros
+  config/            env validado por zod (falha rápida no boot)
+  database/          MikroORM config, TransactionRunner (fork por operação, timeouts por transação)
+  http/              middleware de correlação, envelope de erro (ADR-010), validação
+  infrastructure/    logger pino + contexto, cliente SQS, host dos workers
   modules/
-    wallet/          domain/ application/ infrastructure/ http/
-    wagering/        domain/ application/ infrastructure/ http/ sqs/
-    messaging/       inbox/ outbox/ (publisher, eventos de integração)
-    auth/            AuthGuard, TokenVerifierPort, KeycloakTokenVerifier
-    observability/   logger, métricas, health
-  main.ts            bootstrap HTTP + workers (habilitáveis por env)
-migrations/
-test/ unit/ integration/ concurrency/ load/
+    wallet/          domain/ application/ infrastructure/ http/   (inclui a reconciliação)
+    wagering/        domain/ application/ infrastructure/ http/   (use case, pending worker)
+    messaging/       domain/ application/ infrastructure/        (inbox, outbox, publisher, consumer SQS)
+    auth/            application/ infrastructure/ http/           (AuthGuard, TokenVerifierPort, Keycloak)
+    observability/   health/ metrics/                             (WagerMetrics, MetricsSampler)
+  main.ts            bootstrap HTTP + workers (HTTP_ENABLED, CONSUMER_ENABLED, OUTBOX_ENABLED, PENDING_WORKER_ENABLED)
+migrations/          SQL versionado (0001, 0002) + wrappers MikroORM com down()
+scripts/             migrate, test-schema, check-domain-purity, smoke-dev
+test/                unit/ integration/ concurrency/ schema/ load/ support/
 ```
+
+`bun run check:domain-purity` falha se qualquer `domain/` ou `src/shared/` importar `@nestjs/*`, `@mikro-orm/*`, `pg` ou `@aws-sdk/*`.
 
 Regras de dependência: `domain` não importa NestJS, MikroORM nem nada de infraestrutura. `application` depende só de `domain` e de **portas** (interfaces). `infrastructure` implementa as portas.
 
@@ -90,7 +98,8 @@ Por quê:
 - É a estratégia mais fácil de provar correta e de explicar.
 
 Trade-offs aceitos:
-- **Hot wallet** serializa: throughput por wallet ≈ 1 / latência da transação. Aceitável para wallet de jogador (concorrência real por jogador é baixa).
+- **Hot wallet** serializa: throughput por wallet ≈ 1 / tempo segurado. Medido no `test:load` (cenário B): **124 ops/s** numa wallet só, lock hold p99 ≤ 25 ms, espera p99 ≤ 0,5 s, 0 timeouts. Aceitável para wallet de jogador (concorrência real por jogador é baixa); wallet "da casa" fica para a [ADR-013](docs/adrs/ADR-013-hot-wallet.md) (*Proposed*).
+- **Pool:** 10 conexões por instância (`acquireTimeoutMillis` 1500 → 503 `TRANSIENT_UNAVAILABLE`) + 2 do publisher; com 3 instâncias, 36 conexões contra `max_connections` 100.
 - Proteção contra espera infinita: `SET LOCAL lock_timeout = '2s'` e `statement_timeout = '5s'`. Estouro → erro **transitório** (HTTP 503 / SQS retry), contabilizado em `wallet_lock_timeouts_total`.
 
 Defesa em profundidade no schema (o lock é a estratégia, o schema é a rede de segurança):
@@ -205,6 +214,7 @@ Decisão: [ADR-005](docs/adrs/ADR-005-outbox-skip-locked.md).
 - `OutboxPublisher` (todas as instâncias, pool dedicado): transação curta com timeouts próprios, `LIMIT 10 FOR UPDATE SKIP LOCKED`, **uma** `SendMessageBatch` para `wagering-events.fifo` (`MessageDeduplicationId = eventId`), `published_at` **por entrada confirmada**, `scheduleRetry()` para entradas falhas ou resultado ambíguo.
 - Publishers concorrentes nunca pegam a mesma linha. Crash depois de publicar e antes do commit → republicação com o mesmo `eventId` (at-least-once); consumidores deduplicam por `eventId`.
 - Trade-off: a transação fica aberta durante uma chamada ao SQS (lote de 10, timeout de 5 s). Evolução: lease (`locked_until`) com publicação fora da transação se `outbox_lag_seconds` p95 > 5 s.
+- **Vazão medida** (`test/load/REPORT.md`): ≈ 40 eventos/s por instância (lote de 10 + 200 ms entre ciclos mesmo com lote cheio), contra 670–780 eventos/s gravados sob carga: lag de até 351 s com 3 instâncias, sem perder evento. Correção proposta na [ADR-012](docs/adrs/ADR-012-outbox-throughput.md) (*Proposed*).
 
 ---
 
@@ -270,17 +280,22 @@ Detalhes do envelope (G3):
 
 ## 15. Testes
 
-- `bun test`; integração e concorrência contra **PostgreSQL e LocalStack reais** (`docker-compose.test.yml`).
-- Multi-instância: o teste sobe **3 processos** da aplicação com `Bun.spawn` em portas distintas.
-- Crash: *fault injection* por env (`FAULT_INJECT=crash_after_commit_before_ack`) → `process.exit(137)` no ponto exato.
-- Todo teste termina verificando `wallet.balance == saldo reconstruído pelo ledger`.
-- Carga: `bun run test:load` — script Bun próprio, relatório com p50/p95/p99, throughput, erros, lock timeouts e outbox lag.
+- `bun test` como runner; integração e concorrência contra **PostgreSQL, LocalStack e Keycloak reais** (`docker-compose.test.yml`, ADR-008). Suíte completa: `bun run test` (preload do env de teste + `--timeout 60000`; `bun test` puro não carrega o preload).
+- Números no fim do G7: 431 testes unitários, 26 arquivos de integração, C1–C8 de concorrência (`docs/reviews/2026-11-28-evidencia-g7.md`).
+- Multi-instância: os testes sobem **3 processos** da aplicação com `Bun.spawn` em portas distintas (C4, C8, carga).
+- Crash: *fault injection* por env (`FAULT_INJECT=crash_after_commit_before_ack`, `crash_after_publish_before_mark`) → `SIGKILL` no ponto exato.
+- Todo teste de integração e concorrência termina em `assertLedgerConsistent` (`wallet.balance == saldo reconstruído pelo ledger`, cadeia e versões).
+- Carga: `bun run test:load` (`test/load/`), 3 cenários (distribuído, hot wallet, 1 instância), laço fechado, só HTTP; invalida a rodada se ledger, reconciliação ou idempotência falharem. Relatório em [`test/load/REPORT.md`](test/load/REPORT.md).
+- Demonstração: `bun run smoke` contra o compose de dev com 3 réplicas.
 
 ---
 
 ## 16. Limitações conhecidas
 
-- Hot wallet limitada pela serialização do lock.
+- Hot wallet limitada pela serialização do lock: ≈ 124 ops/s numa wallet no ambiente da carga (ADR-013, *Proposed*).
+- **Outbox com vazão baixa:** ≈ 40 eventos/s por instância; sob carga contínua o lag chega a minutos (351 s com 3 instâncias). Nenhum evento se perde, mas consumidores veem os eventos atrasados (ADR-012, *Proposed*). O claim ordena todas as pendentes (`EXPLAIN` no REPORT): o índice parcial da ADR-005 R7 não foi criado.
+- Teste de carga só pela entrada HTTP, em laço fechado (cauda subestimada por *coordinated omission*) e com gerador, app e infraestrutura dividindo 4 vCPU; números servem para comparar cenários, não para dimensionar produção.
+- *Suggest* das ADRs que ficaram sem implementar: fast path de replay sem lock (ADR-001 R4), pools separados por função, limite de tentativas da outbox (ADR-005 R5), versão do algoritmo de `payloadHash` (ADR-004).
 - UUIDs não são normalizados antes do `payloadHash` (ADR-004 R5): `walletId` em maiúsculas é aceito e vira `PLAYER_WALLET_MISMATCH`.
 - Outbox at-least-once: consumidores precisam deduplicar por `eventId`.
 - Reversão parcial fora de escopo.
