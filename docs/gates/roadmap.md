@@ -91,7 +91,7 @@ Pré-requisitos R09–R13 **decididos e documentados** no F2: ADR-004 (inbox), A
 
 1. [x] Consumer SQS chamando o **mesmo** use case; inbox na mesma tx; ack só pós-commit.
 2. [x] Classificação de erro: negócio / transitório / permanente; limite de tentativas; DLQ.
-3. [ ] Shutdown gracioso (SIGTERM drena mensagens em voo).
+3. [x] Shutdown gracioso (SIGTERM drena mensagens em voo).
 4. [ ] `OutboxPublisher` com `FOR UPDATE SKIP LOCKED` (ADR-005); `published_at` só por evento confirmado.
 5. [ ] `PendingReferenceWorker` com backoff, limite, TTL e evento.
 6. [ ] Fault injection (`FAULT_INJECT=crash_after_commit_before_ack` etc.).

@@ -143,3 +143,9 @@
 - Commit: `feat(g4): consumer sqs com inbox, classificação de erro e dlq`
 - Pendências: passos 3–8.
 
+### 2026-11-28 12:25 BRT · Claude · G4 passo 3 (G4.3)
+- Feito: teste do shutdown (o código veio no commit anterior): `SIGTERM` com mensagem parada no lock da wallet conclui dentro da carência; com `SHUTDOWN_GRACE_MS=300` a mensagem volta visível em < 2 s e outra instância aplica uma vez.
+- Evidência: `test/integration/shutdown.test.ts` → 2 pass.
+- Commit: `test(g4): shutdown gracioso`
+- Pendências: passos 4–8.
+
