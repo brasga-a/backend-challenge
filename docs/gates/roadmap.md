@@ -84,7 +84,7 @@ Pré-requisitos R03–R08 e R15 **decididos e documentados** no F1 (ADR-001/002/
 6. [x] Controllers + envelope de erro de `spec/03-api.md` (200/201/202/400/409/422/503).
 7. [x] Helper `assertLedgerConsistent` validado (com e sem OPENING, wallet vazia — R15).
 8. [x] Integração: atomicidade (falha antes do commit), 409, 422, 400, 503.
-9. [ ] **Evidência G3:** C1, C2, C3 verdes (C3 com sincronização explícita — R15), todos terminando em `assertLedgerConsistent`.
+9. [x] **Evidência G3:** C1, C2, C3 verdes (C3 com sincronização explícita — R15), todos terminando em `assertLedgerConsistent`.
 
 ## G4 — Mensageria e falhas
 Pré-requisitos R09–R13 **decididos e documentados** no F2: ADR-004 (inbox), ADR-011 (destino por falha/DLQ/shutdown), ADR-005 (publisher por entrada, lote 10), ADR-009 (lease/TTL), spec/04 (eventos v1).

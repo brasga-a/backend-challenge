@@ -7,14 +7,14 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 10:52 BRT · por: Claude
+- **Atualizado em:** 2026-11-28 10:59 BRT · por: Claude
 - **Branch:** `g3-persistence` (de `docs/architecture` + `merge --no-ff origin/main`; commits locais, sem push)
 - **Gate:** G0, G1 e G2 fechados. **G3 autorizado** no `handoff.md` (2026-11-28 10:21 BRT), plano em `docs/plans/2026-11-28-plano-g3.md` (D1–D8 aprovadas)
 - **Último commit verde:** `test(g2): fortalece testes unitários (mutation testing)` (ver `git log -1`); `bun run test:unit` 210 pass; matriz de mutações 66/69 (3 equivalentes)
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** G3 passo 9: concorrência C1–C3 e evidência do gate
+- **Próximo passo:** revisão do G3 pelo arquiteto; depois handoff do G4
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: testes unitários rodam numa cópia na nuvem e o push sai por bundle
 
@@ -121,3 +121,9 @@
 - Evidência: test:integration 44 pass (10 arquivos); typecheck:tests OK
 - Commit: test(g3): integração da api
 - Pendências: nenhuma
+
+### 2026-11-28 10:59 BRT · Claude · G3 passo 9 (G3.9) — gate G3 concluído
+- Feito: C1, C2 e C3 (a e b, sincronização explícita) em test/concurrency, cliente reenvia 503 com a mesma key; evidência do gate em docs/reviews/2026-11-28-evidencia-g3.md; critério de saída do plano marcado
+- Evidência: do zero (compose down -v/up): migration:up 0001+0002; test:schema ALL PASSED; test:unit 298 pass; test:integration 44 pass; test:concurrency 4 pass; typecheck e typecheck:tests OK; check:domain-purity OK; mutações 66/69 mortas, sobrevivem só W4, W5, L2 (equivalentes)
+- Commit: test(g3): concorrência C1–C3 + docs(g3): evidência do gate
+- Pendências: 4 perguntas ao arquiteto na evidência (pool × rajada, código do 404, corpo do 500, ADR-004 R5)
