@@ -7,16 +7,16 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 08:50 BRT · por: Claude
+- **Atualizado em:** 2026-11-28 10:25 BRT · por: Claude
 - **Branch:** `g3-persistence` (de `docs/architecture` + `merge --no-ff origin/main`; commits locais, sem push)
-- **Gate:** G0, G1 e G2 fechados e em `main`. G3 ainda **não autorizado** no `handoff.md` (arquiteto precisa atualizar)
+- **Gate:** G0, G1 e G2 fechados. **G3 autorizado** no `handoff.md` (2026-11-28 10:21 BRT), plano em `docs/plans/2026-11-28-plano-g3.md` (D1–D8 aprovadas)
 - **Último commit verde:** `test(g2): fortalece testes unitários (mutation testing)` (ver `git log -1`); `bun run test:unit` 210 pass; matriz de mutações 66/69 (3 equivalentes)
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** handoff do G3 (começa pela migration 0002, `spec/02`); triagem da revisão do G1 em `docs/reviews/2026-11-28-revisao-g1.md`
+- **Próximo passo:** G3 passo 0 do plano (guarda única em `scripts/lib/test-env-guard.ts` + timeout de 1 s no health), depois a migration 0002
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
-- **Bloqueios:** handoff do G3
+- **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: testes unitários rodam numa cópia na nuvem e o push sai por bundle
 
 ## Aprendizados e armadilhas
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
@@ -152,3 +152,9 @@
 - Evidência: `bun run test:unit` → 210 pass, 0 fail; `tsc` estrito incluindo testes → OK; `bun run check:domain-purity` → OK; `muts.py` + `mut.py` → 66 de 69 mortas (sobrevivem W4, W5, L2, equivalentes).
 - Commit: ver `git log -1` (local, sem push)
 - Pendências: handoff do G3; opcional trocar `throw new Error` por `InvalidTransactionStateError` em `settleWager` (exige aprovação, `domain/` congelado).
+
+### 2026-11-28 10:25 BRT · Claude · G3 (plano e handoff)
+- Feito: plano `docs/plans/2026-11-28-plano-g3.md` (10 passos, D1–D8) aprovado pelo arquiteto; `docs/gates/handoff.md` reescrito **com autorização escrita do arquiteto** ("concordo e edite o handoff"), autorizando o G3 com as exceções D2 (arquivos novos em `test/unit/`) e D7 (troca de `Error` em `wager-settlement.ts` e `wagering-events.ts`).
+- Evidência: só documentação.
+- Commit: `docs(g3): plano aprovado e handoff do G3`
+- Pendências: G3 passo 0.
