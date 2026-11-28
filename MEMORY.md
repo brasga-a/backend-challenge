@@ -7,17 +7,16 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 16:00 BRT · por: Claude
-- **Branch:** `g6-observability` (da `main` em `4b7d53f`), pushed em `origin/g6-observability`; PR para a `main` aberto, aguardando revisão
-- **Gate:** G0–G5 fechados (G5 na `main`, PR #5). **G6 implementado** (plano `docs/plans/2026-11-28-plano-g6.md`, D1–D14 aprovados; roadmap G6.1–G6.4 `[x]`); aguarda revisão do arquiteto e merge
-- **Último commit verde:** `docs(g6): evidência do gate`. Do zero: test:schema ok; unit 416, integration 142, concurrency 9 (C1–C8) pass; typecheck, typecheck:tests e purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g6.md`
+- **Atualizado em:** 2026-11-28 16:15 BRT · por: Claude
+- **Branch:** `g7-delivery`, criada de `origin/g6-observability` em `56352bc` porque o PR #6 (G6) ainda não está na `main`; depois do merge do #6, atualizar com `git merge origin/main` (nunca rebase)
+- **Gate:** G0–G5 fechados (G5 na `main`, PR #5). G6 implementado, PR #6 aguardando revisão/merge. **G7 planejado**: `docs/plans/2026-11-28-plano-g7.md` (D1–D16), aguardando aprovação do arquiteto
+- **Último commit verde:** `docs(g6): evidência do gate` (G6 do zero: unit 416, integration 142, concurrency 9). Evidência: `docs/reviews/2026-11-28-evidencia-g6.md`
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
-- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x · pino 10.4 (direto, sem `nestjs-pino`) · prom-client 15
-- **Observabilidade:** logs em `src/infrastructure/log.ts` (`logEvent`), contexto em `log-context.ts`; métricas só em `src/modules/observability/metrics/` (`WagerMetrics`); `GET /metrics` aberto; reconciliação em `POST /wallets/:id/reconciliation` (operator)
-- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
+- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x · pino 10.4 (direto) · prom-client 15
+- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`)
 - **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret` (`infra/keycloak/realm.json`)
-- **Próximo passo:** revisão/merge do G6; depois handoff do G7 (README do projeto, ARCHITECTURE final, teste de carga com relatório, F3 do plano de correção)
-- **Pendências do plano de correção:** F3.6 (README do projeto) no G7
+- **Próximo passo:** aprovação do plano do G7 (D1–D16) e texto do `handoff.md`; não implementar antes
+- **Achado do plano G7:** `bun test` puro (evidência do roadmap G7.5) não passa: falta `--preload` e `--timeout 60000` (D13); `test:load` aponta para `test/load/run.ts`, que não existe
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
 ## Aprendizados e armadilhas
@@ -113,3 +112,9 @@
 - Evidência: do zero (down -v/up): migration:up 0001+0002; test:schema ALL PASSED; test:unit 416 pass; test:integration 142 pass; test:concurrency 9 pass; typecheck, typecheck:tests e check:domain-purity OK. Primeira rodada do zero teve 2 falhas no `boot-flags` (lista de workers); corrigido e rodado do zero de novo.
 - Commit: `test(g6): delta de replays no C1`, `test(g6): boot-flags com o sampler de gauges`, `docs(g6): evidência do gate`
 - Pendências: revisão do arquiteto e merge na `main` por PR com merge commit.
+
+### 2026-11-28 16:15 BRT · Claude · G7 planejamento
+- Feito: conferido que o PR #6 (G6) **não** está na `main` (último merge `4b7d53f`, PR #5); branch `g7-delivery` criada de `origin/g6-observability` (`56352bc`). Plano `docs/plans/2026-11-28-plano-g7.md` (passo 0 + G7.1–G7.5 em 8 commits, arquivos, testes, evidência, decisões D1–D16, texto do handoff). README §13/§14 conferidos contra `design/04`, ADR-001/002/005/008: sem contradição. Achados: `bun test` puro não funciona como evidência (D13); `test:load` aponta para arquivo inexistente e não carrega `.env.test`; F3.1–F3.5 já aplicados, só F3.6 (README) pendente; token do realm dura 300 s (carga precisa renovar, D12).
+- Evidência: só documentação; nenhum código alterado.
+- Commit: `docs(g7): plano de implementação`
+- Pendências: aprovação do arquiteto (D1–D16), texto do `handoff.md` e merge do PR #6 (depois, `git merge origin/main` na `g7-delivery`).
