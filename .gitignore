@@ -6,3 +6,4 @@ coverage/
 !.env.example
 !.env.test
 *.log
+test/load/results/

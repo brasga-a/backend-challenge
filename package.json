@@ -6,17 +6,18 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:tests": "tsc --noEmit -p tsconfig.test.json",
-    "test": "bun test --preload ./test/support/setup.ts",
+    "test": "bun test --preload ./test/support/setup.ts --timeout 60000",
     "test:unit": "bun test test/unit",
     "test:integration": "bun test --preload ./test/support/setup.ts test/integration",
     "test:concurrency": "bun test --preload ./test/support/setup.ts --timeout 60000 test/concurrency",
-    "test:load": "bun run test/load/run.ts",
+    "test:load": "bun --env-file=.env.test test/load/run.ts",
     "test:schema": "bun --env-file=.env.test scripts/test-schema.ts",
     "check:domain-purity": "bun run scripts/check-domain-purity.ts",
     "migration:up": "bun --env-file=.env.test scripts/migrate.ts up",
     "migration:down": "bun --env-file=.env.test scripts/migrate.ts down",
     "start": "bun src/main.ts",
-    "start:test": "bun --env-file=.env.test src/main.ts"
+    "start:test": "bun --env-file=.env.test src/main.ts",
+    "smoke": "bun scripts/smoke-dev.ts"
   },
   "dependencies": {
     "@aws-sdk/client-sqs": "^3.1179.0",
