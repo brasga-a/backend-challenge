@@ -37,6 +37,15 @@ export class MikroOrmWagerTransactionRepository implements WagerTransactionRepos
     return count > 0;
   }
 
+  async hasProcessedSettlement(referenceTransactionId: string): Promise<boolean> {
+    const count = await this.em.count(WagerTransactionSchema, {
+      referenceTransactionId,
+      status: 'PROCESSED',
+      kind: { $in: ['WIN', 'LOSS'] },
+    });
+    return count > 0;
+  }
+
   async lockById(id: string): Promise<WagerTransaction | undefined> {
     const row = await this.em.findOne(WagerTransactionSchema, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
     return row ? WagerTransactionMapper.toDomain(row) : undefined;

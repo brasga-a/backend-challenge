@@ -11,7 +11,8 @@ Uma transação referenciada pode ter **no máximo uma reversão `PROCESSED`**, 
 
 - `ck_tx_reversal_resolved` (migration 0002) exige `reference_transaction_id` em toda reversão `PROCESSED`, para o índice não deixar NULL escapar (R3).
 - Violação de `uq_tx_single_reversal` → reexecuta uma vez em fork novo; sob o lock vira `REJECTED / ALREADY_REVERSED` + `WagerTransactionRejected`; log `warn` + `reversal_unique_violation_total` (R2).
-- **Não** adotamos `REFERENCE_ALREADY_SETTLED` (R1): o README §7 não proíbe REFUND/ROLLBACK de uma BET já liquidada por WIN. Fica como limitação documentada (ARCHITECTURE §8, interpretação 7).
+- **Não** adotamos `REFERENCE_ALREADY_SETTLED` para reversões (R1): o README §7 não proíbe REFUND/ROLLBACK de uma BET já liquidada por WIN. Fica como limitação documentada (ARCHITECTURE §8, interpretação 7). O caminho inverso (resultado depois de reversão, ou dois resultados) é a ADR-014.
+- **Worker (G8; conformidade D-04):** a mesma violação no `PendingReferenceWorker` também reexecuta uma vez na hora e conta `reversal_unique_violation_total`, em vez de esperar o lease de 30 s.
 
 ## Alternatives considered
 - **Interpretação literal (uma por tipo)** — permite crédito duplo REFUND+ROLLBACK sobre a mesma BET.

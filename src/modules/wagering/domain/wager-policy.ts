@@ -18,6 +18,8 @@ export interface PolicyInput {
   reference: WagerTransaction | null;
   /** Já existe reversão PROCESSED para a referência (consultado sob o lock da wallet). */
   referenceAlreadyReversed: boolean;
+  /** Já existe WIN/LOSS PROCESSED para a referência (ADR-014; consultado sob o lock da wallet). */
+  referenceAlreadySettled?: boolean;
 }
 
 export type Decision =
@@ -28,7 +30,8 @@ export type Decision =
 
 /**
  * Regras de negócio puras (README §7). Ordem de verificação:
- * wallet/player → moeda → referência (existência → mesmo contexto → kind → status → valor → já revertida) → saldo.
+ * wallet/player → moeda → referência (existência → mesmo contexto → kind → status → valor → já revertida →
+ * já liquidada) → saldo → teto do saldo.
  */
 export function decide(input: PolicyInput): Decision {
   const { tx, wallet } = input;
@@ -66,7 +69,7 @@ export function decide(input: PolicyInput): Decision {
 
 type ReferenceCheck = { type: 'OK'; reference: WagerTransaction } | Exclude<Decision, { type: 'APPLY' | 'NO_BALANCE_EFFECT' }>;
 
-function checkReference({ tx, reference, referenceAlreadyReversed }: PolicyInput): ReferenceCheck {
+function checkReference({ tx, reference, referenceAlreadyReversed, referenceAlreadySettled }: PolicyInput): ReferenceCheck {
   if (reference === null) {
     return { type: 'WAIT_REFERENCE' };
   }
@@ -94,6 +97,15 @@ function checkReference({ tx, reference, referenceAlreadyReversed }: PolicyInput
     }
     if (referenceAlreadyReversed) {
       return reject(FailureCode.AlreadyReversed);
+    }
+  }
+  if (tx.isSettlement()) {
+    // ADR-014: um resultado por BET; BET já devolvida não ganha resultado depois
+    if (referenceAlreadyReversed) {
+      return reject(FailureCode.AlreadyReversed);
+    }
+    if (referenceAlreadySettled === true) {
+      return reject(FailureCode.ReferenceAlreadySettled);
     }
   }
   return { type: 'OK', reference };

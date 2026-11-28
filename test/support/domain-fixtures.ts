@@ -76,13 +76,14 @@ export const FAST_RETRY = ReferenceRetryPolicy.of({ baseDelayMs: 10, maxDelayMs:
 export function settle(
   tx: WagerTransaction,
   wallet: Wallet,
-  opts: { reference?: WagerTransaction | null; alreadyReversed?: boolean; now?: Date; ids?: IdGenerator } = {},
+  opts: { reference?: WagerTransaction | null; alreadyReversed?: boolean; alreadySettled?: boolean; now?: Date; ids?: IdGenerator } = {},
 ): SettlementOutcome {
   return settleWager({
     tx,
     wallet,
     reference: opts.reference ?? null,
     referenceAlreadyReversed: opts.alreadyReversed ?? false,
+    referenceAlreadySettled: opts.alreadySettled ?? false,
     now: opts.now ?? T0,
     ids: opts.ids ?? new SequentialIds('s'),
     retryPolicy: FAST_RETRY,

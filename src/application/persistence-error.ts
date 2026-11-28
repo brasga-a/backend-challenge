@@ -7,6 +7,7 @@ import { DatabaseError, InvariantViolationError, LockTimeoutError, TransientErro
 export type PersistenceErrorAction =
   | { type: 'RETRY_ONCE'; constraint: string } // 23505 em uq_tx_provider_key / uq_tx_provider_external
   | { type: 'ALREADY_REVERSED_RETRY' } // 23505 em uq_tx_single_reversal
+  | { type: 'ALREADY_SETTLED_RETRY' } // 23505 em uq_tx_single_settlement (ADR-014)
   | { type: 'LOCK_TIMEOUT' } // 55P03
   | { type: 'TRANSIENT' } // 08/25/40/53/57/58, conexão, pool, código desconhecido
   | { type: 'INVARIANT' } // classes 22/23/42/P0/XX, outro 23505, affectedRows ≠ 1
@@ -32,6 +33,7 @@ export function classifyPersistenceError(error: unknown): PersistenceErrorAction
   if (sqlState === '23505') {
     if (constraint !== undefined && IDEMPOTENCY_CONSTRAINTS.has(constraint)) return { type: 'RETRY_ONCE', constraint };
     if (constraint === 'uq_tx_single_reversal') return { type: 'ALREADY_REVERSED_RETRY' };
+    if (constraint === 'uq_tx_single_settlement') return { type: 'ALREADY_SETTLED_RETRY' };
     return { type: 'INVARIANT' };
   }
   if (sqlState === '55P03') return { type: 'LOCK_TIMEOUT' };

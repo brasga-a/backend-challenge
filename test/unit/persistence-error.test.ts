@@ -17,6 +17,7 @@ describe('classifyPersistenceError', () => {
     ['23505 uq_tx_provider_key', db('23505', 'uq_tx_provider_key'), { type: 'RETRY_ONCE', constraint: 'uq_tx_provider_key' }],
     ['23505 uq_tx_provider_external', db('23505', 'uq_tx_provider_external'), { type: 'RETRY_ONCE', constraint: 'uq_tx_provider_external' }],
     ['23505 uq_tx_single_reversal', db('23505', 'uq_tx_single_reversal'), { type: 'ALREADY_REVERSED_RETRY' }],
+    ['23505 uq_tx_single_settlement (ADR-014)', db('23505', 'uq_tx_single_settlement'), { type: 'ALREADY_SETTLED_RETRY' }],
     ['23505 em outra constraint', db('23505', 'uq_ledger_wallet_version'), { type: 'INVARIANT' }],
     ['23505 sem constraint', db('23505'), { type: 'INVARIANT' }],
     ['55P03 lock timeout', db('55P03'), { type: 'LOCK_TIMEOUT' }],

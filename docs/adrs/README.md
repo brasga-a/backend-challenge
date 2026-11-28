@@ -15,6 +15,7 @@
 | [ADR-011](ADR-011-sqs-consumer.md) | Consumer SQS: classificação de erros, retry, DLQ e shutdown | Accepted |
 | [ADR-012](ADR-012-outbox-throughput.md) | Vazão do OutboxPublisher (achado da carga do G7) | **Proposed** |
 | [ADR-013](ADR-013-hot-wallet.md) | Hot wallet sob lock pessimista (achado da carga do G7) | **Proposed** |
+| [ADR-014](ADR-014-single-settlement-per-bet.md) | Um resultado (WIN/LOSS) por BET (G8) | Accepted |
 
 Template:
 

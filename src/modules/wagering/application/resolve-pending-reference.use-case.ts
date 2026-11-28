@@ -1,12 +1,11 @@
 import { type LockObserver, LockTiming, type MonotonicClock, PERFORMANCE_CLOCK, type PendingClaim, type Repositories, type TransactionRunner } from '../../../application/ports';
 import { classifyPersistenceError } from '../../../application/persistence-error';
 import type { Clock, IdGenerator } from '../../../shared/ports';
-import { OutboxMessage } from '../../messaging/domain/outbox-message';
 import { FailureCode } from '../domain/failure-code';
 import type { ReferenceRetryPolicy } from '../domain/reference-retry-policy';
-import { settleWager } from '../domain/wager-settlement';
 import { type WagerTransaction, type WagerTransactionKind, WagerTransactionStatus } from '../domain/wager-transaction';
 import type { Wallet } from '../../wallet/domain/wallet';
+import { settleLockedPending } from './reference-settlement';
 
 export const PENDING_BATCH_SIZE = 20;
 export const PENDING_LEASE_MS = 30_000;
@@ -26,6 +25,9 @@ export type PendingResolution =
 
 export interface PendingObserver extends LockObserver {
   resolved?(r: PendingResolution): void;
+  /** Mesma métrica do fluxo principal (`reversal_unique_violation_total`, ADR-007; conformidade D-04). */
+  reversalUniqueViolation?(): void;
+  settlementUniqueViolation?(): void;
 }
 
 /**
@@ -56,20 +58,40 @@ export class ResolvePendingReferenceUseCase {
   }
 
   async resolve(claim: PendingClaim): Promise<PendingResolution> {
+    const first = await this.attempt(claim);
+    if (first.type !== 'UNIQUE_RETRY') return first.resolution;
+    // 23505 em uq_tx_single_reversal/settlement (conformidade D-04; ADR-007/014): reexecuta uma vez na hora, sob
+    // o lock; a checagem de domínio agora vê a reversão/o resultado e decide ALREADY_REVERSED/ALREADY_SETTLED
+    const second = await this.attempt(claim);
+    if (second.type !== 'UNIQUE_RETRY') return second.resolution;
+    return { type: 'ERROR', transactionId: claim.id, error: second.error };
+  }
+
+  private async attempt(
+    claim: PendingClaim,
+  ): Promise<{ type: 'DONE'; resolution: PendingResolution } | { type: 'UNIQUE_RETRY'; error: unknown }> {
     const timing = new LockTiming(this.monotonic, this.observer);
     try {
       const resolution = await this.runner.financial((repos) => this.resolveLocked(repos, claim, timing), {
         walletId: claim.walletId,
       });
       timing.released();
-      return resolution;
+      return { type: 'DONE', resolution };
     } catch (error) {
       timing.released();
       const type = classifyPersistenceError(error).type;
+      if (type === 'ALREADY_REVERSED_RETRY') {
+        this.observer.reversalUniqueViolation?.();
+        return { type: 'UNIQUE_RETRY', error };
+      }
+      if (type === 'ALREADY_SETTLED_RETRY') {
+        this.observer.settlementUniqueViolation?.();
+        return { type: 'UNIQUE_RETRY', error };
+      }
       if (type === 'LOCK_TIMEOUT') this.observer.lockTimeout?.();
-      if (type === 'INVARIANT') return this.recordFailed(claim, error);
+      if (type === 'INVARIANT') return { type: 'DONE', resolution: await this.recordFailed(claim, error) };
       // transitório: o lease vence e outra rodada tenta de novo (ADR-009)
-      return { type: 'ERROR', transactionId: claim.id, error };
+      return { type: 'DONE', resolution: { type: 'ERROR', transactionId: claim.id, error } };
     }
   }
 
@@ -93,29 +115,8 @@ export class ResolvePendingReferenceUseCase {
     return { type: 'RESOLVED', transactionId: tx.id, status: tx.status, siblings: siblings.length, settled };
   }
 
-  private async settle(repos: Repositories, tx: WagerTransaction, wallet: Wallet): Promise<void> {
-    const refExt = tx.referenceExternalTransactionId;
-    const reference = refExt === undefined ? undefined : await repos.transactions.findByExternal(tx.providerId, refExt);
-    const alreadyReversed = reference && tx.isReversal() ? await repos.transactions.hasProcessedReversal(reference.id) : false;
-    const expectedVersion = wallet.version;
-    const outcome = settleWager({
-      tx,
-      wallet,
-      reference: reference ?? null,
-      referenceAlreadyReversed: alreadyReversed,
-      now: this.clock.now(),
-      ids: this.ids,
-      retryPolicy: this.retryPolicy,
-      correlationId: `pending-worker:${tx.id}`,
-      causationId: tx.id,
-    });
-    // UPDATE (não INSERT) e depois ledger/wallet/outbox, como no passo 5 do fluxo principal
-    await repos.transactions.updatePending(tx);
-    if (outcome.ledgerEntry) {
-      await repos.ledger.insert(outcome.ledgerEntry);
-      await repos.wallets.updateBalance(wallet, expectedVersion);
-    }
-    await repos.outbox.insertMany(outcome.events.map((event) => OutboxMessage.enqueue(event)));
+  private settle(repos: Repositories, tx: WagerTransaction, wallet: Wallet): Promise<void> {
+    return settleLockedPending(repos, tx, wallet, { clock: this.clock, ids: this.ids, retryPolicy: this.retryPolicy });
   }
 
   /** ADR-010 §3: violação de invariante → a pendência vira FAILED numa transação nova, sem ledger nem evento. */

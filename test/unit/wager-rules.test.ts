@@ -421,3 +421,58 @@ describe('teto do saldo (G8, D3; revisão A B1)', () => {
     expect(w.balance.toString()).toBe('999999999999999999.99');
   });
 });
+
+describe('um resultado por BET (ADR-014; decisão do arquiteto no G8)', () => {
+  test('WIN de BET já liquidada (WIN ou LOSS) → REJECTED REFERENCE_ALREADY_SETTLED, sem lançamento', () => {
+    const bet = processedBet();
+    for (const kind of [K.Win, K.Loss]) {
+      const w = openWallet('1000.00');
+      const tx = makeTx({ kind, ref: 'bet-1', amount: kind === K.Win ? '50.00' : '0.00' });
+      const o = settle(tx, w, { reference: bet, alreadySettled: true });
+      expect(tx.status).toBe(S.Rejected);
+      expect(tx.failureCode).toBe(F.ReferenceAlreadySettled);
+      expect(o.ledgerEntry).toBeUndefined();
+      expect(w.balance.toString()).toBe('1000.00');
+      expect(eventTypes(o)).toEqual(['WagerTransactionRejected']);
+    }
+  });
+
+  test('WIN/LOSS de BET já revertida (REFUND/ROLLBACK) → REJECTED ALREADY_REVERSED', () => {
+    const bet = processedBet();
+    for (const kind of [K.Win, K.Loss]) {
+      const w = openWallet('1000.00');
+      const tx = makeTx({ kind, ref: 'bet-1', amount: kind === K.Win ? '50.00' : '0.00' });
+      settle(tx, w, { reference: bet, alreadyReversed: true });
+      expect(tx.status).toBe(S.Rejected);
+      expect(tx.failureCode).toBe(F.AlreadyReversed);
+      expect(w.balance.toString()).toBe('1000.00');
+    }
+  });
+
+  test('o 1º resultado segue aceito; WIN sem referência não é afetado; REFUND depois de WIN segue aceito', () => {
+    const bet = processedBet();
+    const w = openWallet('1000.00');
+    const first = makeTx({ kind: K.Win, ref: 'bet-1', amount: '50.00' });
+    settle(first, w, { reference: bet });
+    expect(first.status).toBe(S.Processed);
+    const free = makeTx({ kind: K.Win, amount: '5.00', externalTransactionId: 'win-free' });
+    settle(free, w, { alreadySettled: true });
+    expect(free.status).toBe(S.Processed);
+    const refund = makeTx({ kind: K.Refund, ref: 'bet-1', amount: '25.00', externalTransactionId: 'refund-1' });
+    settle(refund, w, { reference: bet, alreadySettled: true }); // interpretação 7: reversão não olha o resultado
+    expect(refund.status).toBe(S.Processed);
+  });
+});
+
+describe('dono da wallet (ADR-006; decisão do arquiteto no G8)', () => {
+  test('o 1º provider vira dono; o mesmo segue dono; outro é estrangeiro', () => {
+    const w = openWallet('10.00');
+    expect(w.ownerProviderId).toBeUndefined();
+    expect(w.claimFor('provider-a')).toBe('CLAIMED');
+    expect(w.ownerProviderId).toBe('provider-a');
+    expect(w.claimFor('provider-a')).toBe('OWNER');
+    expect(w.claimFor('provider-b')).toBe('FOREIGN');
+    expect(w.ownerProviderId).toBe('provider-a');
+    expect(w.version).toBe(1); // dono não é mudança de saldo (INV-F14)
+  });
+});

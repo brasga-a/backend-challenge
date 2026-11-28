@@ -2,6 +2,7 @@ import { Migrator } from '@mikro-orm/migrations';
 import { defineConfig, type Options } from '@mikro-orm/postgresql';
 import { Migration0001Initial } from '../../migrations/Migration0001Initial';
 import { Migration0002ResultBalanceCurrency } from '../../migrations/Migration0002ResultBalanceCurrency';
+import { Migration0003SingleSettlementWalletOwner } from '../../migrations/Migration0003SingleSettlementWalletOwner';
 import { InboxMessageSchema, OutboxMessageSchema } from '../modules/messaging/infrastructure/messaging.rows';
 import { knexLog } from './knex-log';
 import { afterCreateConnection, CLIENT_QUERY_TIMEOUT_MS, KEEPALIVE_INITIAL_DELAY_MS } from './pg-connection-guard';
@@ -29,6 +30,7 @@ export function createOrmConfig(databaseUrl: string): Options {
       migrationsList: [
         { name: 'Migration0001Initial', class: Migration0001Initial },
         { name: 'Migration0002ResultBalanceCurrency', class: Migration0002ResultBalanceCurrency },
+        { name: 'Migration0003SingleSettlementWalletOwner', class: Migration0003SingleSettlementWalletOwner },
       ],
       tableName: 'mikro_orm_migrations',
       transactional: true,

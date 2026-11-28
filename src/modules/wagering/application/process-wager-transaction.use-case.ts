@@ -18,6 +18,7 @@ import { computeWagerPayloadHash } from '../domain/wager-payload';
 import { settleWager } from '../domain/wager-settlement';
 import { WagerTransaction, type WagerTransactionKind } from '../domain/wager-transaction';
 import { classifyIdempotency } from './idempotency';
+import { referenceFacts, settleLockedPending } from './reference-settlement';
 import type { WagerResult } from './wager-result';
 
 /** DTO já validado na borda (HTTP/SQS), com `money` já parseado. */
@@ -46,6 +47,8 @@ export interface ProcessWagerCommand {
 export interface ProcessWagerObserver extends LockObserver {
   uniqueRetry?(constraint: string): void;
   reversalUniqueViolation?(): void;
+  /** 23505 em `uq_tx_single_settlement`: a checagem de domínio da ADR-014 foi furada por concorrência. */
+  settlementUniqueViolation?(): void;
   failed?(transactionId: string, cause: unknown): void;
   failedWriteFailed?(cause: unknown): void;
   /** Mesmo `messageId` com o mesmo hash de envelope: replay pela inbox (métrica `inbox_duplicates_total` no G6). */
@@ -118,6 +121,9 @@ export class ProcessWagerTransactionUseCase {
         case 'ALREADY_REVERSED_RETRY':
           this.observer.reversalUniqueViolation?.();
           return { type: 'RETRY', error };
+        case 'ALREADY_SETTLED_RETRY':
+          this.observer.settlementUniqueViolation?.();
+          return { type: 'RETRY', error };
         case 'LOCK_TIMEOUT':
           this.observer.lockTimeout?.();
           throw error instanceof LockTimeoutError ? error : new LockTimeoutError(error);
@@ -142,6 +148,11 @@ export class ProcessWagerTransactionUseCase {
     const { payloadHash } = hashes;
     const wallet = await timing.lock(() => repos.wallets.lockById(request.walletId));
     if (!wallet) throw new WalletNotFoundError(request.walletId);
+    // dono da wallet (ADR-006; decisão do arquiteto no G8): outro provider recebe a mesma resposta de inexistente,
+    // sem persistir nada; o primeiro provider vira o dono na mesma transação da operação
+    const claim = wallet.claimFor(request.providerId);
+    if (claim === 'FOREIGN') throw new WalletNotFoundError(request.walletId);
+    if (claim === 'CLAIMED') await repos.wallets.saveOwner(wallet);
 
     // 1b. inbox sob o lock da wallet (ADR-004 Decision 1; design/01 passo 2)
     const inbox = cmd.inbox;
@@ -182,14 +193,24 @@ export class ProcessWagerTransactionUseCase {
       request.referenceExternalTransactionId === undefined
         ? undefined
         : await repos.transactions.findByExternal(request.providerId, request.referenceExternalTransactionId);
-    const alreadyReversed = reference && tx.isReversal() ? await repos.transactions.hasProcessedReversal(reference.id) : false;
+
+    // ADR-009 nos dois caminhos (plano do G8, D12; revisão A M2): com a referência já resolvida, as pendentes
+    // mais antigas da mesma referência são decididas antes desta, para a primeira recebida vencer
+    if (reference?.isTerminal()) {
+      const deps = { clock: this.clock, ids: this.ids, retryPolicy: this.retryPolicy };
+      for (const sibling of await repos.transactions.lockOlderPendingSiblings(tx)) {
+        await settleLockedPending(repos, sibling, wallet, deps);
+      }
+    }
+    const facts = await referenceFacts(repos, tx, reference);
 
     const expectedVersion = wallet.version;
     const outcome = settleWager({
       tx,
       wallet,
       reference: reference ?? null,
-      referenceAlreadyReversed: alreadyReversed,
+      referenceAlreadyReversed: facts.alreadyReversed,
+      referenceAlreadySettled: facts.alreadySettled,
       now: this.clock.now(),
       ids: this.ids,
       retryPolicy: this.retryPolicy,

@@ -17,6 +17,7 @@ export const WalletMapper = {
       version: row.version,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      ownerProviderId: row.ownerProviderId ?? undefined,
     });
   },
 
@@ -29,6 +30,7 @@ export const WalletMapper = {
       version: wallet.version,
       createdAt: wallet.createdAt,
       updatedAt: wallet.updatedAt,
+      ownerProviderId: wallet.ownerProviderId ?? null,
     };
   },
 };
