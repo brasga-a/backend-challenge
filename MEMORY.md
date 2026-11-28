@@ -7,17 +7,17 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 16:15 BRT · por: Claude
-- **Branch:** `g7-delivery`, criada de `origin/g6-observability` em `b2e3472` porque o PR #6 (G6) ainda não está na `main`; depois do merge do #6, atualizar com `git merge origin/main` (nunca rebase)
-- **Gate:** G0–G5 fechados (G5 na `main`, PR #5). G6 implementado, PR #6 aguardando revisão/merge. **G7 planejado**: `docs/plans/2026-11-28-plano-g7.md` (D1–D16), aguardando aprovação do arquiteto
-- **Último commit verde:** `docs(g6): evidência do gate` (G6 do zero: unit 416, integration 142, concurrency 9). Evidência: `docs/reviews/2026-11-28-evidencia-g6.md`
-- **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
+- **Atualizado em:** 2026-11-28 17:20 BRT · por: Claude
+- **Branch:** `g7-delivery` (de `origin/g6-observability` em `b2e3472`), pushed; PR do G7 com base `g6-observability` (troca para `main` depois do merge do #6). Quando o PR #6 entrar, atualizar com `git merge origin/main` (nunca rebase)
+- **Gate:** G0–G5 na `main`. G6 no PR #6 (aguarda merge). **G7 implementado** (plano `docs/plans/2026-11-28-plano-g7.md`, D1–D16 aprovados; roadmap G7.1–G7.5 e F3.6 `[x]`); aguarda revisão do arquiteto
+- **Último commit verde:** `docs(g7): evidência do gate`. Do zero: test:schema ok; `bun run test` 582 pass (431 unit + 142 integração + 9 concorrência); typecheck, typecheck:tests, purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g7.md`
+- **Carga (`53d712c`):** 355 ops/s (3 inst., 100 wallets), 124 (hot wallet), 258 (1 inst.); 0 409, 0 lock timeout, ledger ok. Achados: outbox ≈ 40 eventos/s por instância (ADR-012 *Proposed*), hot wallet acima do gatilho da ADR-001 (ADR-013 *Proposed*)
+- **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x · pino 10.4 (direto) · prom-client 15
-- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`)
-- **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret` (`infra/keycloak/realm.json`)
-- **Próximo passo:** aprovação do plano do G7 (D1–D16) e texto do `handoff.md`; não implementar antes
-- **Achado do plano G7:** `bun test` puro (evidência do roadmap G7.5) não passa: falta `--preload` e `--timeout 60000` (D13); `test:load` aponta para `test/load/run.ts`, que não existe
-- **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
+- **Como rodar:** testes → compose de testes `up -d --wait` + `bun run migration:up` + `bun run test`; carga → `bun run test:load`; dev → `docker compose up -d --wait --scale app=3` + `bun run smoke` (nesta máquina `env APP_PORTS=3100-3102 …` e `--base-port 3100`)
+- **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret`
+- **Próximo passo:** revisão do G7 pelo arquiteto; decisão sobre ADR-012/013 (propostas, nada implementado); merge do #6 e depois do G7
+- **Bloqueios:** nenhum
 
 ## Aprendizados e armadilhas
 - Keycloak (import de realm): o papel de um client `client_credentials` vai no usuário `service-account-<clientId>` (`serviceAccountClientId` + `realmRoles`), não no client; sem ele o token sai sem `realm_access.roles`.
@@ -27,6 +27,10 @@
 - Teste de reentrega pela fila: o FIFO descarta o mesmo `MessageDeduplicationId` por 5 min; reenvie com `dedupId` diferente (`sendWagerMessage(..., { dedupId })`) para simular a reentrega tardia do mesmo `messageId`.
 - `bun run test:integration` não passa `--timeout`: testes de mensageria que esperam visibilidade/redrive declaram o timeout no próprio `test(...)`.
 - Pool de 10 com `acquireTimeoutMillis` 1500: 200 requests simultâneos podem dar 503 TRANSIENT por espera de conexão; testes de concorrência reenviam com a mesma key (contrato ADR-010).
+- Container da nuvem do Claude Code exporta `BUN_OPTIONS=--smol` no shell: rode carga/medições com `env -u BUN_OPTIONS …` (os processos do `Bun.spawn` herdam).
+- Na nuvem, `docker build` da app falha com `SELF_SIGNED_CERT_IN_CHAIN` (proxy): construir `wagering-app:dev` com Dockerfile temporário que copia `/root/.ccr/ca-bundle.crt` (`--build-context ca=/root/.ccr`, `NODE_EXTRA_CA_CERTS`) e subir com `--no-build`. Docker Hub pode dar 429: repetir o `docker pull`.
+- Publisher da outbox espera 200 ms entre ciclos mesmo com lote cheio (`busyDelayMs`): teto ≈ 40 eventos/s por instância (REPORT de carga).
+- `bun run test` (preload + `--timeout 60000`) roda unit + integração + concorrência num processo só sem interferência (G7).
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
 
 - `CLAUDE.md` e `GEMINI.md` só importam `AGENTS.md`; não coloque regras neles.
@@ -118,3 +122,9 @@
 - Evidência: só documentação; nenhum código alterado.
 - Commit: `docs(g7): plano de implementação`
 - Pendências: aprovação do arquiteto (D1–D16), texto do `handoff.md` e merge do PR #6 (depois, `git merge origin/main` na `g7-delivery`).
+
+### 2026-11-28 17:20 BRT · Claude · G7 passos 0–7 (G7.1–G7.5) — gate G7 concluído
+- Feito: aprovação do arquiteto às 16:16 BRT ("aprovo e pode alterar o handoff e implementar"); `handoff.md` do G7. Scripts `test` (`--timeout 60000`), `test:load`, `smoke` (D13). Gerador `test/load/` (laço fechado, mix 60/30/5/5, valores em string, validação de ledger e reconciliação) + `explain.ts`; testes unitários `load-stats`/`load-scenario`. **Desvio do plano:** drenagem da outbox virou medida, não critério de validade (`fix(g7)`), porque a 1ª rodada mostrou backlog de ~38 mil eventos; sem `tokens.ts` (o `getToken` do suporte já renova 30 s antes do `exp`). Rodada oficial refeita sem `BUN_OPTIONS=--smol`. REPORT com EXPLAIN; achados em ADR-012/ADR-013 *Proposed* (sem código). `scripts/smoke-dev.ts` verde com 3 réplicas. README com guia no topo (enunciado intacto), ARCHITECTURE final, checklist com "Implementado" (0 BLOCKER/MAJOR).
+- Evidência: do zero: test:schema ALL PASSED; `bun run test` 582 pass/0 fail; typecheck, typecheck:tests, purity OK; `bun run test:load --scenario all` 3 cenários válidos (`53d712c`); `bun run smoke` 12/12. `docs/reviews/2026-11-28-evidencia-g7.md`.
+- Commit: `chore(g7): …` … `docs(g7): evidência do gate`
+- Pendências: revisão do arquiteto; decisão das ADR-012/013; merge do PR #6 e depois `git merge origin/main` na `g7-delivery` e PR do G7.

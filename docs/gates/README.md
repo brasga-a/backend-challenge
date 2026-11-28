@@ -61,9 +61,9 @@ Prioridade se o tempo apertar: G5 e a parte de carga do G7 são cortáveis (docu
 - [x] logs com contexto e redação, métricas de `design/03-observability.md`, reconciliação
 - **Evidência:** teste que lê `/metrics` após C1 e vê `idempotent_replays_total = 49`; teste de reconciliação com divergência forjada (via superuser) → `consistent:false` + métrica
 
-## G7 — Entrega
-- [ ] `bun run test:load` + `test/load/REPORT.md`
-- [ ] `README.md` do projeto: setup, comandos, credenciais de dev, como rodar 3 instâncias
-- [ ] `ARCHITECTURE.md` atualizado com o que mudou na implementação e limitações reais
-- [ ] auditoria: [`validation-checklist.md`](validation-checklist.md) sem item BLOCKER/MAJOR
+## G7 — Entrega ✅ ([evidência](../reviews/2026-11-28-evidencia-g7.md))
+- [x] `bun run test:load` + `test/load/REPORT.md`
+- [x] `README.md` do projeto: setup, comandos, credenciais de dev, como rodar 3 instâncias
+- [x] `ARCHITECTURE.md` atualizado com o que mudou na implementação e limitações reais
+- [x] auditoria: [`validation-checklist.md`](validation-checklist.md) sem item BLOCKER/MAJOR
 - **Evidência:** compose de testes `down -v` → `up -d --wait` → `migration:up` → `test:schema` → `bun run test` verde do zero (ADR-008; `bun test` puro não carrega o preload nem o timeout, plano do G7 D13); `bun run smoke` com `docker compose up -d --wait --scale app=3`
