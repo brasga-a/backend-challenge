@@ -31,6 +31,7 @@
 - Na nuvem, `docker build` da app falha com `SELF_SIGNED_CERT_IN_CHAIN` (proxy): construir `wagering-app:dev` com Dockerfile temporário que copia `/root/.ccr/ca-bundle.crt` (`--build-context ca=/root/.ccr`, `NODE_EXTRA_CA_CERTS`) e subir com `--no-build`. Docker Hub pode dar 429: repetir o `docker pull`.
 - Publisher da outbox espera 200 ms entre ciclos mesmo com lote cheio (`busyDelayMs`): teto ≈ 40 eventos/s por instância (REPORT de carga).
 - `bun run test` (preload + `--timeout 60000`) roda unit + integração + concorrência num processo só sem interferência (G7).
+- Com projeto compose de nome diferente (`-p`), `health-timeout.test.ts` falha (o `pause` usa o projeto padrão) e `test:schema` precisa de `env COMPOSE_PROJECT_NAME=<nome>`.
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
 
 - `CLAUDE.md` e `GEMINI.md` só importam `AGENTS.md`; não coloque regras neles.
@@ -128,3 +129,10 @@
 - Evidência: do zero: test:schema ALL PASSED; `bun run test` 582 pass/0 fail; typecheck, typecheck:tests, purity OK; `bun run test:load --scenario all` 3 cenários válidos (`53d712c`); `bun run smoke` 12/12. `docs/reviews/2026-11-28-evidencia-g7.md`.
 - Commit: `chore(g7): …` … `docs(g7): evidência do gate`
 - Pendências: revisão do arquiteto; decisão das ADR-012/013; merge do PR #6 e depois `git merge origin/main` na `g7-delivery` e PR do G7.
+
+### 2026-11-28 17:40 BRT · Claude · Revisão independente A (pós-G7)
+- Feito: code review + testes adversariais da `main` (`c620567`) na branch `review-a-falhas`, sem tocar `src/**`, migrations nem testes existentes. Relatório `docs/reviews/2026-11-28-revisao-a-falhas.md`: 0 grave; 6 moderados (M1 ordem FIFO do grupo quebra após transitório; M2 ADR-009 "primeira reversão vence" furada pelo fluxo principal; M3 `messageId` sem namespace de provider; M4 orçamento de retry ≈ 60 s antes do redrive; M5 visibilidade 30 s por lote; M6 wallet sem dono por provider) e 5 baixos. Testes novos em `test/review-a/` (12, documentam o comportamento observado).
+- Evidência: test:schema ALL PASSED; `bun run test` 579 pass / 3 fail (health-timeout depende do nome do projeto compose; fault-injection e C6 pegam eventos de outros testes) → os 3 passam isolados; typecheck, typecheck:tests, purity OK; `bun test --preload ./test/support/setup.ts --timeout 120000 test/review-a` 12 pass.
+- Divergência registrada: "Estado atual" ainda diz G6/G7 aguardando merge; o git mostra os dois na `main` (`2b6c947`, `c620567`).
+- Commit: `docs(review-a): revisão independente de falhas`
+- Pendências: decisão do arquiteto sobre M1–M6 (nenhuma correção feita).
