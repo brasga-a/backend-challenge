@@ -248,6 +248,7 @@ Regra: **status HTTP decide se pode reenviar**; o `failureCode` diz por quê. To
 
 Detalhes do envelope (G3):
 - 404 usa `code: "NOT_FOUND"`; erro inesperado sem classificação sai como 500 `INTERNAL_INVARIANT_VIOLATION`.
+- Auth (G5): 401 `UNAUTHENTICATED` com `WWW-Authenticate: Bearer`; 403 `FORBIDDEN`; chaves do Keycloak inacessíveis → 503 `TRANSIENT_UNAVAILABLE` (o provider reenvia, não descarta).
 - 500 `FAILED` devolve `{ error: { code, message, retryable: false, correlationId }, transactionId, idempotentReplay }`: a transação fica gravada e auditável pelo `transactionId`.
 - 503 também cobre espera por conexão do pool (`acquireTimeout`); o provedor reenvia com a mesma `Idempotency-Key` e recebe replay.
 
