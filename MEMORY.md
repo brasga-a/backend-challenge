@@ -8,17 +8,18 @@
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
 - **Atualizado em:** 2026-11-28 10:59 BRT · por: Claude
-- **Branch:** `g3-persistence` (de `docs/architecture` + `merge --no-ff origin/main`; commits locais, sem push)
-- **Gate:** G0, G1 e G2 fechados. **G3 autorizado** no `handoff.md` (2026-11-28 10:21 BRT), plano em `docs/plans/2026-11-28-plano-g3.md` (D1–D8 aprovadas)
-- **Último commit verde:** `test(g2): fortalece testes unitários (mutation testing)` (ver `git log -1`); `bun run test:unit` 210 pass; matriz de mutações 66/69 (3 equivalentes)
+- **Branch:** `g3-persistence` (pushed em `origin/g3-persistence`; nada em `main` nem em `docs/architecture`)
+- **Gate:** G0, G1 e G2 fechados. **G3 implementado** (passos 0–9 do plano `docs/plans/2026-11-28-plano-g3.md`, roadmap G3.0–G3.9 `[x]`); aguarda revisão do arquiteto
+- **Último commit verde:** `docs(g3): evidência do gate` (ver `git log -1`). Do zero: test:schema ok; unit 298, integration 44, concurrency 4 pass; typecheck/purity ok; mutações 66/69 (3 equivalentes). Evidência: `docs/reviews/2026-11-28-evidencia-g3.md`
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
 - **Próximo passo:** revisão do G3 pelo arquiteto; depois handoff do G4
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
-- **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: testes unitários rodam numa cópia na nuvem e o push sai por bundle
+- **Bloqueios:** nenhum. 4 perguntas ao arquiteto na evidência do G3 (pool × rajada, código do 404, corpo do 500 FAILED, ADR-004 R5). O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
 ## Aprendizados e armadilhas
+- Pool de 10 com `acquireTimeoutMillis` 1500: 200 requests simultâneos podem dar 503 TRANSIENT por espera de conexão; testes de concorrência reenviam com a mesma key (contrato ADR-010).
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
 
 - `CLAUDE.md` e `GEMINI.md` só importam `AGENTS.md`; não coloque regras neles.
