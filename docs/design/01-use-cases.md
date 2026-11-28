@@ -1,4 +1,6 @@
-# Spec 03 — Use cases (o coração do desafio)
+# Design 01 — Use cases (o coração do desafio)
+
+> Fontes: ADR-001 (lock), ADR-002 (MikroORM), ADR-004 (idempotência), ADR-007 (reversão), ADR-010 (erros). Em conflito, a ADR vence.
 
 ## ProcessWagerTransactionUseCase
 
@@ -9,85 +11,107 @@ execute(cmd: {
   request: WagerRequest;          // DTO já validado (Money parseado)
   idempotencyKey: string;
   correlationId: string;
-  inbox?: { consumerName: string; messageId: string; payloadHash: string };
+  inbox?: { consumerName: string; messageId: string };
 }): Promise<WagerResult>          // { transaction, balance, idempotentReplay }
 ```
 
-### Algoritmo (uma transação SQL, READ COMMITTED)
+### Algoritmo (uma transação SQL, READ COMMITTED, num `em.fork()` novo)
 
 ```
-payloadHash = sha256(canonicalJson(businessFields(request)))
+payloadHash  = sha256(canonicalJson(businessFields(request)))
+envelopeHash = sha256(canonicalJson({ idempotencyKey, ...businessFields(request) }))   // só inbox
 
-em.transactional(async em => {
+em.transactional(async em => {             // `em` do callback; nunca o EM injetado (ADR-002)
   SET LOCAL lock_timeout = '2s'; SET LOCAL statement_timeout = '5s';
 
-  1. if inbox:
-       INSERT INTO inbox_messages ... ON CONFLICT DO NOTHING RETURNING 1
-       se não inseriu → carrega tx por (providerId, idempotencyKey) → return replay
+  1. wallet = SELECT ... FROM wallets WHERE id = $walletId FOR UPDATE     // primeira leitura do fork
+       ausente → throw WalletNotFound (422; nada persiste, key não é reservada)
 
-  2. wallet = SELECT ... FROM wallets WHERE id = $walletId FOR UPDATE
-       ausente → throw WalletNotFound (422, não persiste)
+  2. if inbox:                                                           // sob o lock (ADR-001)
+       INSERT INTO inbox_messages (..., payload_hash = envelopeHash) ON CONFLICT DO NOTHING RETURNING 1
+       não inseriu → SELECT payload_hash FROM inbox_messages WHERE (consumer_name, message_id)
+         diferente           → throw IdempotencyConflict (consumer: PERMANENT, DLQ)
+         igual, tx existe    → return replay(tx por providerId+idempotencyKey)
+         igual, tx ausente   → throw InvariantViolation (ADR-010)
 
-  3. existing = tx por (providerId, idempotencyKey) OU (providerId, externalTransactionId)
-       existe e hash igual  → return replay(existing)
-       existe e hash difere → throw IdempotencyConflict (409)
+  3. byKey = tx por (providerId, idempotencyKey); byExt = tx por (providerId, externalTransactionId)
+       tabela da ADR-004 Decision 5:
+         nenhuma                       → segue
+         byKey == byExt, hash igual    → replay(byKey)
+         byKey só, hash igual          → replay(byKey)
+         qualquer outro caso           → throw IdempotencyConflict (409)
+       replay: inbox (se inserida no passo 2) recebe processed_at antes de retornar
 
-  4. tx = WagerTransaction.create(...)            // PENDING, em memória
+  4. tx        = WagerTransaction.create(...)                          // PENDING, em memória
      reference = kind tem referência ? repo.findByExternal(providerId, refExtId) : undefined
-     decision = WagerPolicy.decide(tx, wallet, reference, alreadyReversed)
+     alreadyReversed = reference ? repo.hasProcessedReversal(reference.id) : false
+     outcome   = settleWager({ tx, wallet, reference, referenceAlreadyReversed: alreadyReversed, now, ids, retryPolicy, correlationId, causationId })
+       // cálculo puro do domínio: decide, aplica debit/credit na wallet em memória,
+       // marca a tx (PROCESSED/REJECTED/PENDING_REFERENCE) e devolve ledgerEntry? + events[]
 
-  5. switch decision:
-       APPLY:
-         entry = direction == DEBIT ? wallet.debit(...) : wallet.credit(...)
-         (debit rejeitado → tx.reject(INSUFFICIENT_FUNDS | REVERSAL_INSUFFICIENT_FUNDS))
-         senão tx.markProcessed(refId, now, wallet.balance)
-               persist wallet (UPDATE ... WHERE id AND version = expected)
-               insert ledger entry
-               outbox: WagerTransactionProcessed + WalletBalanceChanged
-       NO_BALANCE_EFFECT: tx.markProcessed(...); outbox: WagerTransactionProcessed
-       REJECT:  tx.reject(code, wallet.balance); outbox: WagerTransactionRejected
-       WAIT_REFERENCE: tx.markPendingReference(now); outbox: WagerTransactionPendingReference
-
-  6. insert tx
-  7. if inbox: UPDATE inbox SET processed_at = now()
+  5. escrita, nesta ordem (FK ledger → tx é imediata):
+       a. INSERT wager_transactions (inclui result_balance_amount + result_balance_currency)
+       b. se outcome.ledgerEntry:
+            INSERT wallet_ledger_entries
+            UPDATE wallets SET balance_amount, version, updated_at
+              WHERE id = $id AND version = $expected   → affectedRows ≠ 1 → InvariantViolation
+       c. INSERT outbox_messages (outcome.events):
+            APPLY             → WagerTransactionProcessed + WalletBalanceChanged
+            NO_BALANCE_EFFECT → WagerTransactionProcessed            (LOSS)
+            REJECT            → WagerTransactionRejected
+            WAIT_REFERENCE    → WagerTransactionPendingReference
+       d. if inbox: UPDATE inbox_messages SET processed_at = now()
 })  // COMMIT — só depois disso: resposta HTTP / ack SQS
 ```
 
-Erros de saída do `transactional`:
-- `23505` (unique) em `uq_tx_provider_key`/`uq_tx_provider_external` → **reexecutar uma vez** (vai cair no passo 3);
-- `55P03` (lock_not_available), `57014` (statement timeout), conexão → `TransientError`;
-- `23514`/`P0001` vindos dos triggers/checks → bug → `FAILED`/500 + log error (nunca deveria acontecer).
+Ledger, inbox e outbox via `em.insert` (sem ficar gerenciados); um único flush no fim do callback (ADR-002 R5).
 
-### Por que o lock vem antes da consulta de idempotência
+### Erros de saída do `transactional` (tradutor na infraestrutura, por `code` + `err.constraint`)
 
-50 cópias paralelas da mesma BET: todas param no `FOR UPDATE` da mesma wallet. A primeira processa e commita; cada uma das 49 seguintes entra, encontra a tx no passo 3 e devolve replay. Nenhum retry, nenhum débito duplicado.
+| Erro | Tratamento |
+|---|---|
+| `23505` em `uq_tx_provider_key` / `uq_tx_provider_external` | reexecuta **uma vez**, fora da transação, em `em.fork()` novo → cai no passo 3 (replay ou 409) |
+| `23505` em `uq_tx_single_reversal` | reexecuta **uma vez** em fork novo → sob o lock `alreadyReversed = true` → `REJECTED / ALREADY_REVERSED`; log `warn` + `reversal_unique_violation_total` (ADR-007) |
+| `55P03` (lock), `57014` (statement timeout), conexão, pool | `TransientError` → 503 / retry SQS |
+| `23514`, `P0001`, outro `23505`, `InvariantViolation` | `INTERNAL_INVARIANT_VIOLATION`: grava a tx como `FAILED` numa **transação nova** e responde 500 (ADR-010) |
+
+### Por que o lock vem antes de inbox e idempotência
+
+50 cópias paralelas da mesma BET: todas param no `FOR UPDATE` da mesma wallet. A primeira processa e commita; cada uma das 49 seguintes entra, encontra a tx no passo 3 (ou a inbox no passo 2) e devolve replay. Nenhum retry, nenhum débito duplicado. Sem fast path sem lock por ora (ADR-001).
 
 ## ResolvePendingReferenceUseCase (worker)
 
 ```
 loop a cada 1s (todas as instâncias):
-  ids = tx curta:
-     SELECT id FROM wager_transactions
+  claim (tx curta, sem lock de wallet):
+     SELECT id, next_attempt_at FROM wager_transactions
       WHERE status='PENDING_REFERENCE' AND next_attempt_at <= now()
       ORDER BY next_attempt_at LIMIT 20 FOR UPDATE SKIP LOCKED;
-     UPDATE ... SET next_attempt_at = now() + interval '30 s'   -- lease
-  para cada id (tx própria):
-     wallet FOR UPDATE  (mesma ordem de lock do fluxo principal)
-     tx = SELECT ... FOR UPDATE; se status ≠ PENDING_REFERENCE → skip
-     reference = findByExternal(...)
-     ainda ausente:
-        exhausted? → tx.reject(REFERENCE_NOT_FOUND) + WagerTransactionRejected
-        senão     → tx.scheduleReferenceRetry(now)
-     presente → mesma decisão do passo 4–5 acima (reusar WagerPolicy + aplicação)
+     UPDATE ... SET next_attempt_at = now() + interval '30 s'   -- lease; guarda o valor gravado
+  para cada id (tx própria, fork novo):
+     wallet FOR UPDATE                                             (mesma ordem do fluxo principal)
+     tx = SELECT ... FOR UPDATE
+       status ≠ PENDING_REFERENCE ou next_attempt_at ≠ lease gravado → skip (claim vencido/substituído)
+     reference = findByExternal(...); alreadyReversed = ...
+     outcome = settleWager(...)        // mesmo cálculo do passo 4; o domínio decide:
+        WAIT_REFERENCE e esgotado (12 tentativas ou 1 h) → REJECTED / REFERENCE_NOT_FOUND + WagerTransactionRejected
+        WAIT_REFERENCE e não esgotado                    → scheduleReferenceRetry (sem evento novo)
+        APPLY / NO_BALANCE_EFFECT / REJECT               → igual ao passo 5
+     escrita: UPDATE da tx (não INSERT) + passo 5b/5c
 ```
+
+Detalhes de backoff, TTL, lease e ordem entre pendentes: [ADR-009](../adrs/ADR-009-pending-reference-retry.md).
 
 ## CreateWalletUseCase
 
-Uma transação: INSERT wallet (`23505` em `uq_wallet_player_currency` → 409 `WALLET_ALREADY_EXISTS`); se saldo inicial > 0: tx `OPENING` (`provider_id='internal'`, `external_transaction_id = 'opening:'+walletId`, `idempotency_key` idem), ledger CREDIT versão 1, outbox `WalletBalanceChanged`.
+Uma transação: INSERT wallet (`23505` em `uq_wallet_player_currency` → 409 `WALLET_ALREADY_EXISTS`).
+
+- Saldo inicial **> 0**: tx `OPENING` `PROCESSED` (`provider_id='internal'`, `external_transaction_id = idempotency_key = 'opening:'+walletId`), ledger CREDIT com `wallet_version = 1`, outbox `WagerTransactionProcessed` **e** `WalletBalanceChanged` (README §11: "qualquer transação aplicada").
+- Saldo inicial **= 0**: nenhuma tx, nenhum lançamento, nenhum evento; wallet em `version = 1`. O primeiro lançamento futuro terá `wallet_version = 2`.
 
 ## ReconcileWalletUseCase
 
-`REPEATABLE READ READ ONLY`: wallet + `SUM` por direção + verificação de cadeia (`LAG(balance_after) OVER (ORDER BY wallet_version)`), contagem de entradas. Divergência → log error + métrica + `consistent:false`. Não altera nada.
+`REPEATABLE READ READ ONLY`: wallet + `COALESCE(SUM(...), 0)::numeric(20,2)` por direção (escala fixa, inclusive wallet vazia — ADR-003 R3), verificação de cadeia (`LAG(balance_after) OVER (ORDER BY wallet_version)`), contagem de entradas. Valores chegam como string → `Money.fromStored`; um agregado fora da faixa de `numeric(20,2)` é reportado como divergência, não como erro de formato. Divergência → log error + métrica + `consistent:false`. Não altera nada.
 
 ## Consultas
 

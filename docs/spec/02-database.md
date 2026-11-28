@@ -1,6 +1,6 @@
 # Spec 02 — Schema do banco
 
-> **Fonte executável:** [`migrations/sql/0001_initial.up.sql`](../../migrations/sql/0001_initial.up.sql) / `.down.sql`, validados em PostgreSQL 16 por [`test/schema/schema-check.sql`](../../test/schema/schema-check.sql) (`bun run test:schema`). Se este texto divergir do SQL, o SQL vence. Diferenças do SQL em relação ao texto abaixo: FK composta `(wallet_id, currency) → wallets(id, currency)` no ledger, `ck_tx_opening_internal` bidirecional, `ck_tx_no_self_reference`, triggers de DELETE/TRUNCATE também em `wager_transactions`.
+> **Fonte executável:** [`migrations/sql/0001_initial.up.sql`](../../migrations/sql/0001_initial.up.sql) / `.down.sql`, validados em PostgreSQL 16 por [`test/schema/schema-check.sql`](../../test/schema/schema-check.sql) (`bun run test:schema`). Se este texto divergir do SQL, o SQL vence. Diferenças do SQL em relação ao texto abaixo: FK composta `(wallet_id, currency) → wallets(id, currency)` no ledger (com `uq_wallet_id_currency`), `ck_tx_no_self_reference`, `ix_tx_wallet`, triggers de DELETE/TRUNCATE também em `wager_transactions`. Os nomes de constraint abaixo são os do SQL.
 
 > Restrição 9 do README: unicidade, imutabilidade e não-negatividade **no schema**. Este arquivo é a referência para as migrations.
 > Migrations MikroORM, versionadas, cada uma com `up()` **e** `down()`.
@@ -65,17 +65,17 @@ CREATE TABLE wager_transactions (
   -- BET/WIN/REFUND/ROLLBACK/OPENING têm valor > 0; LOSS pode ser 0
   CONSTRAINT ck_tx_amount_positive CHECK (kind = 'LOSS' OR amount > 0),
   -- consistência de status
-  CONSTRAINT ck_tx_rejected_has_code CHECK (
+  CONSTRAINT ck_tx_failure_code CHECK (
     (status IN ('REJECTED','FAILED')) = (failure_code IS NOT NULL)),
   CONSTRAINT ck_tx_processed_at CHECK (
     (status = 'PROCESSED') = (processed_at IS NOT NULL)),
   CONSTRAINT ck_tx_pending_schedule CHECK (
     status <> 'PENDING_REFERENCE' OR next_attempt_at IS NOT NULL),
   -- OPENING é interno
-  CONSTRAINT ck_tx_opening_internal CHECK (kind <> 'OPENING' OR provider_id = 'internal')
+  CONSTRAINT ck_tx_opening_internal CHECK ((kind = 'OPENING') = (provider_id = 'internal'))
 );
 
--- uma reversão por referência (ARCHITECTURE §8, interpretação 1)
+-- uma reversão por referência (ADR-007; ARCHITECTURE §8, interpretação 1)
 CREATE UNIQUE INDEX uq_tx_single_reversal ON wager_transactions (reference_transaction_id)
   WHERE status = 'PROCESSED' AND kind IN ('REFUND','ROLLBACK');
 
@@ -147,7 +147,7 @@ Opcional (diferencial): `REVOKE UPDATE, DELETE, TRUNCATE ON wallet_ledger_entrie
 CREATE TABLE inbox_messages (
   consumer_name text NOT NULL,
   message_id    text NOT NULL,
-  payload_hash  char(64) NOT NULL,
+  payload_hash  char(64) NOT NULL,          -- hash de envelope: idempotencyKey + campos de negócio (ADR-004)
   received_at   timestamptz NOT NULL DEFAULT now(),
   processed_at  timestamptz,
   PRIMARY KEY (consumer_name, message_id)
@@ -172,12 +172,28 @@ CREATE INDEX ix_outbox_due ON outbox_messages (next_attempt_at, occurred_at)
   WHERE published_at IS NULL;
 ```
 
+## Migration 0002 (G3, a criar com `up` e `down`)
+
+Decidida no plano de correção (D4, D5). Arquivos `migrations/sql/0002_*.{up,down}.sql`, executados por `Migration0002` como a 0001.
+
+```sql
+ALTER TABLE wager_transactions
+  ADD COLUMN result_balance_currency char(3),                      -- moeda do saldo observado (= moeda da wallet; ADR-010)
+  ADD CONSTRAINT ck_tx_result_balance_pair CHECK (
+    (result_balance_amount IS NULL) = (result_balance_currency IS NULL)),
+  ADD CONSTRAINT ck_tx_reversal_resolved CHECK (                   -- ADR-007 R3: índice único não compara NULL
+    status <> 'PROCESSED' OR kind NOT IN ('REFUND','ROLLBACK') OR reference_transaction_id IS NOT NULL);
+```
+
+`down`: remove as duas constraints e a coluna. Casos novos em `test/schema/schema-check.sql`: reversão `PROCESSED` sem `reference_transaction_id` falha; `result_balance_amount` sem moeda falha.
+
 ## Testes obrigatórios do schema (integração)
 
 - `UPDATE`/`DELETE` em ledger falham;
 - `balance_amount < 0` falha;
 - 2ª wallet para mesmo `player_id+currency` falha;
 - lançamento com aritmética errada falha;
-- 2ª reversão `PROCESSED` da mesma referência falha;
+- 2ª reversão `PROCESSED` da mesma referência falha (REFUND + ROLLBACK inclusive);
+- reversão `PROCESSED` sem `reference_transaction_id` falha (0002);
 - `UPDATE` em transação terminal falha;
 - `migration:down` até zero e `up` de novo funcionam.

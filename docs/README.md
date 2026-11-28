@@ -22,6 +22,10 @@ Fonte de requisitos: [`../README.md`](../README.md) (enunciado do desafio). Deci
 5. `gates/` (roadmap)
 6. arquivos `*-proposal.md` / `*-analysis.md` (não autoritativos)
 
+**O README valida as ADRs.** Uma ADR Accepted é a fonte da verdade da arquitetura **enquanto não contrariar o `../README.md`** (enunciado do desafio). Se contrariar ou deixar de cobrir um requisito, a ADR é que deve ser corrigida, não o requisito.
+
+Seções *Risk*/*Suggest* das ADRs não são decisão até serem promovidas à *Decision*.
+
 `ARCHITECTURE.md` é o resumo navegável das ADRs; se divergir de uma ADR Accepted, a ADR vence e o ARCHITECTURE deve ser corrigido.
 
 ## Convenção de classificação

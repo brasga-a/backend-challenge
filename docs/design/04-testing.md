@@ -18,11 +18,13 @@ Isolamento: cada arquivo de teste cria wallets com `playerId` aleatório; filas 
 
 ```ts
 async function assertLedgerConsistent(walletId) {
-  // wallet.balance == Σ CREDIT − Σ DEBIT; cadeia balance_before/after contínua; versões 1..N sem buraco
+  // wallet.balance == Σ CREDIT − Σ DEBIT; cadeia balance_before/after contínua;
+  // versões contíguas a partir da primeira (1 com OPENING; 2 se a wallet abriu com 0);
+  // última wallet_version do ledger == wallet.version; wallet sem lançamentos ⇒ version == 1 e saldo 0
 }
 ```
 
-Chamado no `afterEach` de **todo** teste de integração e concorrência.
+Chamado no `afterEach` de **todo** teste de integração e concorrência, escopado às wallets do teste (ADR-008). Validar o próprio helper com wallet aberta com e sem `OPENING` e wallet vazia.
 
 ## Concorrência (paralelismo real)
 
@@ -30,7 +32,7 @@ Chamado no `afterEach` de **todo** teste de integração e concorrência.
 |---|---|---|---|
 | C1 | mesma BET 50× | `Promise.all` de 50 `fetch` HTTP | 1 PROCESSED, 1 lançamento, 49 `idempotentReplay:true` com mesmo `transactionId` e saldo |
 | C2 | 100.00 e 2× BET 80.00 | 2 requests paralelos com externalIds diferentes | 1 PROCESSED, 1 REJECTED `INSUFFICIENT_FUNDS`, saldo 20.00, 1 DEBIT |
-| C3 | wallets distintas | 20 wallets × 10 ops paralelas | todas consistentes |
+| C3 | wallets distintas | (a) 20 wallets × 10 ops paralelas; (b) segura `SELECT … FOR UPDATE` da wallet A numa conexão aberta e dispara ops na wallet B | (a) todas consistentes; (b) ops em B concluem **antes** de liberar A (prova ausência de lock global) |
 | C4 | ≥3 instâncias | `Bun.spawn` 3 processos (portas diferentes), requests distribuídos round-robin na **mesma** wallet + enviar mensagens SQS | invariantes |
 | C5 | crash após commit, antes do ack | instância com `FAULT_INJECT=crash_after_commit_before_ack`; mensagem reaparece após visibility; outra instância consome | 1 lançamento, inbox detecta duplicata, métrica `inbox_duplicates_total` |
 | C6 | dois publishers | 2 processos só com `OUTBOX_ENABLED`, 200 eventos | cada `eventId` recebido ≥1 vez; nenhuma linha publicada 2× por claim concorrente (contar publicações por eventId vindo de processos distintos sem crash = 1) |

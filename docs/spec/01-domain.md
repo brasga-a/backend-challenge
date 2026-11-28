@@ -10,7 +10,8 @@
   - `amount` deve casar `^(0|[1-9]\d{0,15})\.\d{2}$` → senão `InvalidMoneyError`;
   - `currency` deve casar `^[A-Z]{3}$` → senão `InvalidMoneyError`;
   - `minor = BigInt(inteiro) * 100n + BigInt(centavos)`.
-- `Money.zero(currency)`, `Money.fromMinor(minor, currency)` (interno, usado pelo mapper do ORM e por `subtract`).
+- `Money.zero(currency)`.
+- `Money.fromStored(amount, currency)`: reidratação da persistência (`numeric` chega como string); mesma escala 2, aceita sinal e até 18 dígitos inteiros. Usado pelos mappers (ADR-002) e pela reconciliação.
 - `add`, `subtract`, `negate` → nova instância; `assertSameCurrency` lança `CurrencyMismatchError`.
   - `subtract` **pode** produzir negativo (é aritmética); quem proíbe saldo negativo é a `Wallet`.
   - `Money.from` rejeita negativo (contrato de entrada).

@@ -19,6 +19,10 @@
 | `sqs_dlq_messages_total` | counter | `reason` |
 | `wallet_lock_timeouts_total` | counter | — |
 | `wallet_lock_wait_seconds` | histogram | — |
+| `wallet_lock_hold_seconds` | histogram | — |
+| `wallet_not_found_total` | counter | `source` |
+| `idempotency_unique_retry_total` | counter | `constraint` |
+| `reversal_unique_violation_total` | counter | — |
 | `wager_processing_duration_seconds` | histogram | `source`, `status` |
 | `outbox_lag_seconds` | gauge | — |
 | `outbox_pending_messages` | gauge | — |
@@ -26,7 +30,9 @@
 | `pending_reference_transactions` | gauge | — |
 | `reconciliation_mismatch_total` | counter | — |
 
-`wallet_lock_wait_seconds`: medir o tempo do `SELECT … FOR UPDATE`.
+`wallet_lock_wait_seconds`: medir o tempo do `SELECT … FOR UPDATE`. `wallet_lock_hold_seconds`: do lock até o commit (ADR-001 R2). Gauges de outbox calculados em intervalo próprio de 5 s (ADR-005).
+
+Esta tabela é a lista única de métricas; ARCHITECTURE §14 aponta para cá.
 
 ## Health
 

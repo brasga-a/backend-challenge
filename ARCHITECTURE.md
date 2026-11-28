@@ -74,13 +74,13 @@ As entidades de domínio são **classes puras**; o mapeamento MikroORM usa `Enti
 - **Entrada:** string que casa `^(0|[1-9]\d{0,15})\.\d{2}$`. Rejeita `NaN`, `Infinity`, notação científica, vazio, sinal negativo, e qualquer escala ≠ 2 (inclusive `"25"` e `"25.5"`). Decisão: **escala estrita** em vez de normalizar — o contrato diz "sempre com escala fixa de 2 casas"; aceitar variações abre espaço para hashes de payload diferentes para o mesmo valor.
 - **Arredondamento:** nunca acontece. Não há multiplicação/divisão no domínio; valores com mais casas são rejeitados, não arredondados.
 - **Moeda:** ISO-4217 (`^[A-Z]{3}$`). Operações entre moedas diferentes lançam `CurrencyMismatchError`. Modelo multi-moeda; operação assume BRL.
-- **Persistência:** `amount numeric(20,2)` + `currency char(3)`. O driver `pg` devolve `numeric` como string → `Money.from()`. Nunca passa por `number`.
+- **Persistência:** `amount numeric(20,2)` + `currency char(3)`. O driver `pg` devolve `numeric` como string → `Money.fromStored(amount, currency)` (mesma escala 2, aceita sinal e até 18 dígitos inteiros). Nunca passa por `number` (ADR-002).
 
 ---
 
 ## 5. Concorrência — **lock pessimista por wallet**
 
-**Decisão:** toda operação financeira abre uma transação e executa `SELECT … FROM wallets WHERE id = $1 FOR UPDATE` **antes** de qualquer leitura de idempotência ou regra de negócio.
+**Decisão:** toda operação financeira abre uma transação e executa `SELECT … FROM wallets WHERE id = $1 FOR UPDATE` **antes** de qualquer leitura de idempotência (inclusive a inbox) ou regra de negócio (ADR-001).
 
 Por quê:
 - A unidade de concorrência é a `walletId`; o lock é **por linha**, então wallets diferentes processam em paralelo (sem lock global — restrição 6).
@@ -115,9 +115,10 @@ Duas camadas, ambas **persistentes**:
 - **payloadHash** = `sha256` hex do **JSON canônico** (chaves ordenadas recursivamente, sem espaços, UTF-8) dos campos de negócio: `providerId, externalTransactionId, playerId, walletId, roundId, gameId, kind, money{amount,currency}, referenceExternalTransactionId` (omitido se ausente). Header, `messageId`, `occurredAt` e metadados de transporte **não** entram.
 - Mesma key + mesmo hash → **replay**: devolve o resultado original persistido (`status`, `failureCode`, `result_balance` observado na época), com `idempotentReplay: true`.
 - Mesma key + hash diferente → **409 `IDEMPOTENCY_CONFLICT`**, nada é alterado.
-- Mesmo `externalTransactionId` com key diferente → também conflito (o par de UNIQUEs garante).
-- Rejeições de negócio **são persistidas** (`REJECTED`) e também viram replay — o provedor recebe sempre a mesma resposta.
-- Corrida residual (duas requisições para wallets diferentes com o mesmo externalId) → violação `23505` capturada → a operação é reexecutada uma vez e cai no caminho de replay/conflito.
+- Mesmo `externalTransactionId` com key diferente → também conflito, mesmo com hash igual; key e externalId apontando para linhas distintas → conflito (tabela da ADR-004 Decision 5).
+- Inbox guarda um **hash de envelope** (`idempotencyKey` + campos de negócio): mesmo `messageId` com conteúdo ou key diferentes → conflito permanente (DLQ).
+- Rejeições de negócio **são persistidas** (`REJECTED`) e também viram replay. O replay devolve o **estado persistido atual** (terminal nunca muda; `PENDING_REFERENCE` resolvido devolve o estado resolvido).
+- Corrida residual (duas requisições para wallets diferentes com o mesmo externalId) → violação `23505` em `uq_tx_provider_key`/`uq_tx_provider_external` → reexecuta **uma vez**, fora da transação, em `em.fork()` novo, e cai no caminho de replay/conflito. Outro `23505` → `INTERNAL_INVARIANT_VIOLATION`.
 
 ---
 
@@ -136,7 +137,7 @@ Duas camadas, ambas **persistentes**:
 
 - Terminais: `PROCESSED`, `REJECTED`, `FAILED`. Transicionar a partir deles lança `InvalidTransactionStateError` (erro de programação).
 - `PENDING` existe só em memória durante a transação SQL — nunca é commitado como estado final (o use case sempre decide antes do commit). Só `PENDING_REFERENCE` e terminais chegam ao banco.
-- `FAILED`: erro permanente e inesperado ao reprocessar uma transação já persistida (ex.: violação de invariante detectada pelo worker). Auditável, raro.
+- `FAILED`: erro permanente de infraestrutura (README §6.3), hoje só `INTERNAL_INVARIANT_VIOLATION`. Como a transação financeira sofreu rollback, o registro `FAILED` é gravado numa **transação nova**, sem ledger nem mudança de saldo (ADR-010). Auditável, raro.
 - `OPENING` é interno: criado apenas por `CreateWalletUseCase`; a API e o consumer rejeitam com 400 `KIND_NOT_ALLOWED`.
 
 ---
@@ -156,10 +157,13 @@ Interpretações:
 2. `amount` de LOSS deve ser `"0.00"` ou igual ao valor apostado? Aceitamos qualquer valor ≥ 0 e **não movemos saldo**; o valor é só registro.
 3. Referência existente mas `REJECTED`/`FAILED` → `REFERENCE_NOT_PROCESSED` (terminal). Referência em `PENDING_REFERENCE` → a dependente também fica `PENDING_REFERENCE`.
 4. ROLLBACK que deixaria saldo negativo → `REVERSAL_INSUFFICIENT_FUNDS` (distinto de `INSUFFICIENT_FUNDS`).
-5. Wallet inexistente → 422 `WALLET_NOT_FOUND` **sem persistir** (não há wallet para associar); é naturalmente idempotente.
+5. Wallet inexistente → 422 `WALLET_NOT_FOUND` **sem persistir** (não há wallet para associar) e **sem reservar a key**: se a wallet for criada depois, o mesmo pedido é aplicado. No SQS: ack + log `warn` + métrica `wallet_not_found_total` (ADR-004).
 6. WIN/LOSS **com** `referenceExternalTransactionId` cuja BET ainda não chegou → `PENDING_REFERENCE` (mesma regra das reversões). Sem referência informada, WIN/LOSS são processados direto.
+7. Uma BET já liquidada por WIN continua aceitando REFUND/ROLLBACK (BET → WIN → REFUND devolve a aposta e mantém o prêmio). O README §7 não proíbe; **não** adotamos `REFERENCE_ALREADY_SETTLED` (ADR-007). Registrado como limitação.
 
 ### 8.1 Taxonomia de `failureCode`
+
+Fonte da verdade: [ADR-010](docs/adrs/ADR-010-error-contract.md). Resumo:
 
 | Código | Tipo | Provedor deve |
 |---|---|---|
@@ -176,33 +180,31 @@ Interpretações:
 
 ## 9. Referências fora de ordem
 
-- Referência ausente → `PENDING_REFERENCE`, `attempts = 0`, `next_attempt_at = now() + 1s`, evento `WagerTransactionPendingReference`.
-- `PendingReferenceWorker` (em todas as instâncias): reivindica lotes com `FOR UPDATE SKIP LOCKED`, avançando `next_attempt_at` como *lease*; depois processa cada uma numa transação própria **travando a wallet primeiro** (mesma ordem de lock do fluxo principal → sem deadlock) e revalidando o status.
-- Backoff: `min(2^attempts s, 5 min)`; **máximo 12 tentativas ou TTL de 1 h** (o que vier antes). Justificativa: provedores normalmente entregam a referência em segundos; 1 h cobre uma indisponibilidade curta do provedor/broker sem deixar saldo "em aberto" por tempo indefinido.
-- Esgotado: `REJECTED / REFERENCE_NOT_FOUND` + `WagerTransactionRejected`.
-- Limitação: se a referência chegar depois do TTL, a reversão continua rejeitada; o provedor precisa reenviar com novo `externalTransactionId`.
+Decisão: [ADR-009](docs/adrs/ADR-009-pending-reference-retry.md).
+
+- Referência ausente → `PENDING_REFERENCE`, `next_attempt_at = now + 1 s`, evento `WagerTransactionPendingReference`.
+- `PendingReferenceWorker` (todas as instâncias): *claim* com `FOR UPDATE SKIP LOCKED` + lease de 30 s; cada item numa transação própria **travando a wallet primeiro** e revalidando status e lease.
+- Backoff `min(2^n s, 5 min)`; **12 tentativas ou TTL de 1 h** (o que vier antes) → `REJECTED / REFERENCE_NOT_FOUND` + `WagerTransactionRejected`. Provedores entregam a referência em segundos; 1 h cobre uma indisponibilidade curta sem deixar reversão em aberto indefinidamente.
+- Limitação: referência que chega depois do TTL não reverte nada; o provedor reenvia com novo `externalTransactionId`.
 
 ---
 
 ## 10. Mensageria
 
 ### Consumer (`wager-transactions.fifo`)
-- Long polling, `VisibilityTimeout = 30s`, `MessageGroupId = walletId` (ordenação por wallet é **otimização**), `MessageDeduplicationId = messageId`.
-- Usa **o mesmo use case** do HTTP. Inbox inserida **na mesma transação SQL** (`INSERT … ON CONFLICT DO NOTHING`); se já existe → replay → `ack`.
-- `ack` (`DeleteMessage`) **somente após o commit**.
-- Classificação de erro:
-  - **negócio** (REJECTED persistido) → ack;
-  - **transitório** (DB fora, lock timeout) → não ack; `ChangeMessageVisibility` com backoff por `ApproximateReceiveCount`;
-  - **permanente** (JSON inválido, schema inválido, `OPENING`) → envia à DLQ explicitamente e faz ack.
-- Redrive policy `maxReceiveCount = 5` → DLQ como rede de segurança para transitórios que nunca se resolvem.
-- `SIGTERM`: para o polling, aguarda as mensagens em andamento até 20 s; as que não terminarem recebem `ChangeMessageVisibility(0)` (voltam para a fila imediatamente).
+Decisão: [ADR-011](docs/adrs/ADR-011-sqs-consumer.md).
+- Long polling, `VisibilityTimeout = 30s`, `MessageGroupId = walletId` (ordenação é **otimização**), `MessageDeduplicationId = messageId`.
+- Usa **o mesmo use case** do HTTP; inbox na mesma transação SQL, **sob o lock da wallet**, com hash de envelope (ADR-004). `ack` (`DeleteMessage`) **somente após o commit**.
+- Negócio (incl. `WALLET_NOT_FOUND`) → ack · transitório → `ChangeMessageVisibility` com backoff · permanente (JSON/schema inválido, `OPENING`, conflito de idempotência, `FAILED`) → `SendMessage` à DLQ e `DeleteMessage` só após o envio confirmado.
+- Redrive `maxReceiveCount = 5` → DLQ como rede de segurança.
+- `SIGTERM`: para o polling, aguarda até 20 s; o que não terminar recebe `ChangeMessageVisibility(0)`.
 
 ### Transactional Outbox
+Decisão: [ADR-005](docs/adrs/ADR-005-outbox-skip-locked.md).
 - Eventos gravados em `outbox_messages` **na mesma transação** da alteração financeira (restrição 4).
-- `OutboxPublisher` (em todas as instâncias): numa transação curta, `SELECT … WHERE published_at IS NULL AND next_attempt_at <= now() ORDER BY occurred_at LIMIT 50 FOR UPDATE SKIP LOCKED`, publica em `wagering-events.fifo` (`MessageDeduplicationId = eventId`), marca `published_at`, commit.
-- Publishers concorrentes nunca pegam a mesma linha (SKIP LOCKED). Se o processo morre depois de publicar e antes do commit, a linha volta a ficar disponível → **publicação duplicada possível** (at-least-once). Seguro porque todo evento tem `eventId` estável e consumidores devem deduplicar por ele.
-- Falha de publicação → `scheduleRetry()` (backoff exponencial, máx 5 min).
-- Trade-off: segurar a transação durante a chamada de rede ao SQS. Lote pequeno e timeout curto mantêm isso aceitável; alternativa (lease com `locked_until`) documentada como evolução.
+- `OutboxPublisher` (todas as instâncias, pool dedicado): transação curta com timeouts próprios, `LIMIT 10 FOR UPDATE SKIP LOCKED`, **uma** `SendMessageBatch` para `wagering-events.fifo` (`MessageDeduplicationId = eventId`), `published_at` **por entrada confirmada**, `scheduleRetry()` para entradas falhas ou resultado ambíguo.
+- Publishers concorrentes nunca pegam a mesma linha. Crash depois de publicar e antes do commit → republicação com o mesmo `eventId` (at-least-once); consumidores deduplicam por `eventId`.
+- Trade-off: a transação fica aberta durante uma chamada ao SQS (lote de 10, timeout de 5 s). Evolução: lease (`locked_until`) com publicação fora da transação se `outbox_lag_seconds` p95 > 5 s.
 
 ---
 
@@ -217,27 +219,30 @@ Interpretações:
 |---|---|
 | `POST /wagering/transactions` | `provider` — e `token.provider_id` **deve** igualar `body.providerId` (senão 403) |
 | `GET /providers/:providerId/...` | `provider` (só o próprio) ou `operator` |
+| `GET /wagering/transactions/:id` | `operator`, ou `provider` **dono** da transação (outro provider → 404) |
 | `POST /wallets`, `POST /wallets/:id/reconciliation` | `operator` |
-| `GET /wallets/...`, `GET /wagering/transactions/:id` | `operator` ou `provider` |
+| `GET /wallets/:id`, `GET /wallets/:id/ledger` | `operator` |
 | `/health/*`, `/metrics` | aberto |
 
-Mensagens da fila são canal interno confiável, mas o `providerId` da mensagem passa pelas mesmas validações de domínio.
+Mensagens da fila são canal interno confiável (README §2), mas o `providerId` da mensagem passa pelas mesmas validações de domínio e é logado; autenticação por mensagem é limitação documentada (ADR-011).
 
 ---
 
 ## 12. Mapeamento HTTP
 
-| Situação | Status | Corpo |
-|---|---|---|
-| Processada (nova) | **201** | `{transactionId, status:"PROCESSED", balance, idempotentReplay:false}` |
-| Replay de processada | **200** | idem, `idempotentReplay:true` |
-| Aceita, aguardando referência | **202** | `status:"PENDING_REFERENCE"` |
-| Rejeitada por regra de negócio (persistida) | **422** | `status:"REJECTED", failureCode` |
-| Payload inválido | **400** | `{error:{code, message, retryable:false}}` |
-| Conflito de idempotência / wallet duplicada | **409** | `{error:{code:"IDEMPOTENCY_CONFLICT"|"WALLET_ALREADY_EXISTS"}}` |
-| Não autenticado / proibido | **401 / 403** | |
-| Recurso inexistente (GET) | **404** | |
-| Falha transitória | **503** + `Retry-After` | `{error:{code:"TRANSIENT_UNAVAILABLE", retryable:true}}` |
+Decisão completa em [ADR-010](docs/adrs/ADR-010-error-contract.md) (tabela por estado) e contrato em [`spec/03-api.md`](docs/spec/03-api.md). Resumo:
+
+| Situação | Status |
+|---|---|
+| Processada nova / replay | **201 / 200** |
+| Aceita, aguardando referência (nova ou replay ainda pendente) | **202** |
+| Rejeitada por regra de negócio (nova **ou** replay) · `WALLET_NOT_FOUND` | **422** |
+| Payload inválido | **400** |
+| Conflito de idempotência / wallet duplicada | **409** |
+| Não autenticado / proibido | **401 / 403** |
+| Recurso inexistente (GET) | **404** |
+| `FAILED` (`INTERNAL_INVARIANT_VIOLATION`) | **500**, `retryable:false` |
+| Falha transitória | **503** + `Retry-After` |
 
 Regra: **status HTTP decide se pode reenviar**; o `failureCode` diz por quê. Todo erro tem `retryable` explícito.
 
@@ -252,7 +257,7 @@ Regra: **status HTTP decide se pode reenviar**; o `failureCode` diz por quê. To
 ## 14. Observabilidade
 
 - Logs JSON com `correlationId` (header `X-Correlation-Id`, ou `messageId` na fila, ou gerado), `messageId`, `transactionId`, `walletId`, `providerId`. Valores e payloads completos **não** são logados.
-- Métricas: `wager_transactions_total{kind,status}`, `idempotent_replays_total{source}`, `inbox_duplicates_total`, `sqs_retries_total`, `sqs_dlq_messages_total`, `wallet_lock_timeouts_total`, `outbox_lag_seconds` (gauge: idade do evento mais antigo não publicado), `outbox_publish_failures_total`, `wager_processing_duration_seconds` (histograma), `reconciliation_mismatch_total`.
+- Métricas: lista completa em [`design/03-observability.md`](docs/design/03-observability.md) (fonte única). Cobrem o mínimo do README §12: transações por status, duplicatas (`idempotent_replays_total`, `inbox_duplicates_total`), retries, DLQ, conflitos de lock (`wallet_lock_wait_seconds`, `wallet_lock_timeouts_total`), outbox lag e latência.
 - `/health/live` (processo) e `/health/ready` (`SELECT 1` + `GetQueueAttributes`).
 
 ---
@@ -272,6 +277,10 @@ Regra: **status HTTP decide se pode reenviar**; o `failureCode` diz por quê. To
 - Hot wallet limitada pela serialização do lock.
 - Outbox at-least-once: consumidores precisam deduplicar por `eventId`.
 - Reversão parcial fora de escopo.
+- REFUND/ROLLBACK de BET já liquidada por WIN é aceito (interpretação 7, ADR-007).
 - Ledger de partida simples (não double-entry).
 - Referência que chega após o TTL não é reconciliada automaticamente.
 - Keycloak em `start-dev` (sem TLS) — apenas ambiente local.
+- Fila de entrada sem autenticação por mensagem (canal interno confiável, ADR-011).
+- Outbox sem limite de tentativas: evento que nunca publica fica visível em `outbox_lag_seconds`/`outbox_publish_failures_total`, sem DLQ própria (ADR-005).
+- Ordem de eventos por agregado é aproximada; consumidores usam `walletVersion` e deduplicam por `eventId`.

@@ -2,6 +2,7 @@
 
 Cada gate só fecha com **evidência** (comando verde, saída anexada no PR/commit), não com "feature pronta".
 Um gate não começa antes do anterior fechar, salvo indicação. Fatia autorizada agora: [`handoff.md`](handoff.md).
+Passo a passo de cada gate: [`roadmap.md`](roadmap.md). Progresso dos agentes: [`../../MEMORY.md`](../../MEMORY.md).
 
 **Prazo:** e-mail enviado qui 26/11 08:02 BRT, 3 dias → **dom 29/11 ~08:00 BRT**.
 Meta interna: código congelado **dom 03:00**; entrega até **dom 07:00**.
@@ -21,10 +22,10 @@ Prioridade se o tempo apertar: G5 e a parte de carga do G7 são cortáveis (docu
 
 ---
 
-## G0 — Documentação
-- [ ] `ARCHITECTURE.md`, `docs/` (adrs, spec, design, invariantes, gates) revisados pelo arquiteto
-- [ ] nenhum item OPEN que bloqueie G1–G4
-- [ ] `AGENTS.md`/`CLAUDE.md` na raiz
+## G0 — Documentação ✅ (estado atual: `handoff.md`)
+- [x] `ARCHITECTURE.md`, `docs/` (adrs, spec, design, invariantes, gates) revisados pelo arquiteto
+- [x] nenhum item OPEN que bloqueie G1–G4
+- [x] `AGENTS.md`/`CLAUDE.md` na raiz
 
 ## G1 — Infra e esqueleto
 - [ ] `docker compose up -d --wait` sobe postgres, localstack (3 filas + redrive), keycloak, app
@@ -34,10 +35,10 @@ Prioridade se o tempo apertar: G5 e a parte de carga do G7 são cortáveis (docu
 - [ ] migrations = `spec/02-database.md` completo
 - **Evidência:** testes de schema de `spec/02-database.md` verdes
 
-## G2 — Domínio
-- [ ] `Money`, `Wallet`, `WalletLedgerEntry`, `WagerTransaction`, `WagerPolicy`, `InboxMessage`, `OutboxMessage`, eventos
-- [ ] nenhum import de `@nestjs`, `@mikro-orm`, `pg`, `@aws-sdk` em `domain/` (checagem por script/grep)
-- [ ] hash canônico
+## G2 — Domínio ✅
+- [x] `Money`, `Wallet`, `WalletLedgerEntry`, `WagerTransaction`, `WagerPolicy`, `InboxMessage`, `OutboxMessage`, eventos
+- [x] nenhum import de `@nestjs`, `@mikro-orm`, `pg`, `@aws-sdk` em `domain/` (checagem por script/grep)
+- [x] hash canônico
 - **Evidência:** `bun run test:unit` verde cobrindo todos os itens de "Unidade" do README §13 e INV-F01..F14, INV-S01, INV-S03
 
 ## G3 — Persistência + HTTP
@@ -65,4 +66,4 @@ Prioridade se o tempo apertar: G5 e a parte de carga do G7 são cortáveis (docu
 - [ ] `README.md` do projeto: setup, comandos, credenciais de dev, como rodar 3 instâncias
 - [ ] `ARCHITECTURE.md` atualizado com o que mudou na implementação e limitações reais
 - [ ] auditoria: [`validation-checklist.md`](validation-checklist.md) sem item BLOCKER/MAJOR
-- **Evidência:** `docker compose down -v && docker compose up -d --wait && bun test` verde do zero
+- **Evidência:** `docker compose -f docker-compose.test.yml down -v && docker compose -f docker-compose.test.yml up -d --wait && bun test` verde do zero (ADR-008); smoke manual com `docker compose up -d --wait --scale app=3`

@@ -21,7 +21,8 @@ Header opcional `X-Correlation-Id` (propagado; gerado se ausente, devolvido na r
 | papel insuficiente, `providerId` ≠ token | 403 | false |
 | recurso não encontrado (GET) | 404 | false |
 | conflito (idempotência, wallet duplicada) | 409 | false |
-| rejeição de negócio | 422 | false |
+| rejeição de negócio (nova ou replay), `WALLET_NOT_FOUND` | 422 | false |
+| transação `FAILED` (`INTERNAL_INVARIANT_VIOLATION`) | 500 | false |
 | falha transitória (DB, SQS, lock timeout) | 503 + `Retry-After: 1` | true |
 
 ## POST /wallets — `operator`
@@ -29,10 +30,10 @@ Header opcional `X-Correlation-Id` (propagado; gerado se ausente, devolvido na r
 Request `{ playerId: uuid, initialBalance: Money }` (moeda define a wallet; amount ≥ 0).
 201 `{ id, playerId, balance, version }` · 409 `WALLET_ALREADY_EXISTS` · 400.
 
-## GET /wallets/:walletId — `operator|provider`
+## GET /wallets/:walletId — `operator`
 200 `{ id, playerId, balance, version, createdAt, updatedAt }` · 404.
 
-## GET /wallets/:walletId/ledger?cursor=&limit=50 — `operator|provider`
+## GET /wallets/:walletId/ledger?cursor=&limit=50 — `operator`
 200 `{ items: LedgerEntryDto[], nextCursor: string|null }`. Ordem: mais recente primeiro. Cursor opaco (base64url).
 
 ## POST /wagering/transactions — `provider`
@@ -60,10 +61,13 @@ Resposta (201/200/202/422):
 }
 ```
 
-`balance` = saldo observado no momento da decisão (replay devolve o mesmo valor, não o saldo atual).
+`balance` = saldo observado no momento da decisão (replay devolve o valor persistido, não o saldo atual), sempre na **moeda da wallet**; `null` em `PENDING_REFERENCE`.
+
+**Status por estado e replay:** tabela da [ADR-010 §2](../adrs/ADR-010-error-contract.md). Em resumo: PROCESSED 201 → replay 200; REJECTED 422 → replay 422 (`idempotentReplay:true`); PENDING_REFERENCE 202 → replay 202 enquanto pendente, depois 200/422 conforme o estado resolvido; FAILED 500; `WALLET_NOT_FOUND` 422 com envelope de erro, sem `transactionId` e sem reservar a key.
 Validação com schema (zod ou class-validator) **antes** do use case; campos desconhecidos rejeitados.
 
-## GET /wagering/transactions/:transactionId — `operator|provider`
+## GET /wagering/transactions/:transactionId — `operator|provider (dono)`
+Provider só vê transações com `provider_id` igual ao do token; de outro provider → **404** (não confirma existência — ADR-006).
 ## GET /providers/:providerId/wagering/transactions/:externalTransactionId — `provider (próprio)|operator`
 200 `WagerTransactionDto` (todos os campos, incluindo `status`, `failureCode`, `referenceTransactionId`, `attempts`, `processedAt`) · 404.
 
