@@ -1,0 +1,196 @@
+diff --git 1/test/unit/persisted-state-coverage.test.ts 2/test/unit/persisted-state-coverage.test.ts
+new file mode 100644
+index 0000000..efaa69c
+--- /dev/null
++++ 2/test/unit/persisted-state-coverage.test.ts
+@@ -0,0 +1,190 @@
++import { describe, expect, test } from 'bun:test';
++import { InboxMessage } from '../../src/modules/messaging/domain/inbox-message';
++import { OutboxMessage } from '../../src/modules/messaging/domain/outbox-message';
++import { LedgerDirection, WalletLedgerEntry } from '../../src/modules/wallet/domain/ledger-entry';
++import { FailureCode as F } from '../../src/modules/wagering/domain/failure-code';
++import { ReferenceRetryPolicy } from '../../src/modules/wagering/domain/reference-retry-policy';
++import { settleWager } from '../../src/modules/wagering/domain/wager-settlement';
++import {
++  WagerTransaction,
++  WagerTransactionKind as K,
++  WagerTransactionStatus as S,
++} from '../../src/modules/wagering/domain/wager-transaction';
++import { brl, FAST_RETRY, makeTx, openWallet, PLAYER, SequentialIds, settle, T0, WALLET } from '../support/domain-fixtures';
++
++describe('Estado persistido de inbox, outbox e ledger', () => {
++  test('inbox preserva o instante em que a mensagem foi processada', () => {
++    const processedAt = new Date(T0.getTime() + 100);
++    const message = InboxMessage.rehydrate({
++      messageId: 'msg-1',
++      consumerName: 'wager-consumer',
++      payloadHash: 'hash-1',
++      receivedAt: T0,
++      processedAt,
++    });
++
++    expect(message.isProcessed()).toBe(true);
++    expect(message.processedAt).toEqual(processedAt);
++  });
++
++  test('outbox retoma a agenda, o erro e a contagem de tentativas persistidos', () => {
++    const nextAttemptAt = new Date(T0.getTime() + 200);
++    const message = OutboxMessage.rehydrate({
++      id: 'event-1',
++      aggregateId: WALLET,
++      eventType: 'WalletBalanceChanged',
++      payload: { eventId: 'event-1' },
++      occurredAt: T0,
++      attempts: 2,
++      nextAttemptAt,
++      lastError: 'timeout',
++    });
++
++    expect(message.attempts).toBe(2);
++    expect(message.lastError).toBe('timeout');
++    expect(message.nextAttemptAt).toEqual(nextAttemptAt);
++    expect(message.isDue(new Date(nextAttemptAt.getTime() - 1))).toBe(false);
++    expect(message.isDue(nextAttemptAt)).toBe(true);
++    message.scheduleRetry(nextAttemptAt, 'indisponível', { baseDelayMs: 100, maxDelayMs: 1_000 });
++    expect(message.attempts).toBe(3);
++    expect(message.nextAttemptAt).toEqual(new Date(nextAttemptAt.getTime() + 400));
++  });
++
++  test('ledger preserva a versão do lançamento persistido', () => {
++    const entry = WalletLedgerEntry.rehydrate({
++      id: 'ledger-3',
++      walletId: WALLET,
++      transactionId: 'tx-3',
++      walletVersion: 3,
++      direction: LedgerDirection.Debit,
++      money: brl('25.00'),
++      balanceBefore: brl('100.00'),
++      balanceAfter: brl('75.00'),
++      createdAt: T0,
++    });
++
++    expect(entry.walletVersion).toBe(3);
++    expect(entry.isBalanced()).toBe(true);
++  });
++});
++
++describe('Agendamento e transições da transação', () => {
++  test('processamento registra o instante da decisão', () => {
++    const now = new Date(T0.getTime() + 100);
++    const tx = makeTx();
++    settle(tx, openWallet('100.00'), { now });
++
++    expect(tx.status).toBe(S.Processed);
++    expect(tx.processedAt).toEqual(now);
++  });
++
++  test('reidratação preserva o horário da próxima tentativa', () => {
++    const tx = makeTx({ kind: K.Refund, ref: 'bet-ausente' });
++    const nextAttemptAt = new Date(T0.getTime() + 40);
++    const rehydrated = WagerTransaction.rehydrate({
++      ...tx,
++      status: S.PendingReference,
++      attempts: 2,
++      nextAttemptAt,
++    });
++
++    expect(rehydrated.status).toBe(S.PendingReference);
++    expect(rehydrated.attempts).toBe(2);
++    expect(rehydrated.nextAttemptAt).toEqual(nextAttemptAt);
++  });
++
++  test.each([
++    [S.Rejected, (tx: WagerTransaction) => tx.reject(F.ReferenceNotFound, brl('100.00'))],
++    [S.Failed, (tx: WagerTransaction) => tx.fail(F.InternalInvariantViolation)],
++  ] as const)('transição de PENDING_REFERENCE para %s limpa a agenda', (status, transition) => {
++    const tx = makeTx({ kind: K.Refund, ref: 'bet-ausente' });
++    tx.markPendingReference(T0, FAST_RETRY);
++    expect(tx.nextAttemptAt).toBeDefined();
++
++    transition(tx);
++
++    expect(tx.status).toBe(status);
++    expect(tx.nextAttemptAt).toBeUndefined();
++  });
++
++  test('retry informa que houve alteração para persistir, sem emitir novo evento', () => {
++    const wallet = openWallet('100.00');
++    const tx = makeTx({ kind: K.Refund, ref: 'bet-ausente' });
++    settle(tx, wallet);
++    const now = new Date(T0.getTime() + 10);
++    const outcome = settle(tx, wallet, { reference: null, now });
++
++    expect(outcome.transactionChanged).toBe(true);
++    expect(outcome.events).toHaveLength(0);
++    expect(tx.nextAttemptAt).toEqual(new Date(now.getTime() + 20));
++  });
++
++  test.each([0, 1.5])('política rejeita máximo de %p tentativas', (maxAttempts) => {
++    expect(() =>
++      ReferenceRetryPolicy.of({ baseDelayMs: 10, maxDelayMs: 100, maxAttempts, ttlMs: 60_000 }),
++    ).toThrow(RangeError);
++  });
++
++  test('OPENING interno fica fora da liquidação de apostas', () => {
++    const wallet = openWallet('0.00');
++    const tx = WagerTransaction.createOpening({
++      id: 'tx-opening',
++      walletId: WALLET,
++      playerId: PLAYER,
++      money: brl('25.00'),
++      payloadHash: 'hash-opening',
++      createdAt: T0,
++    });
++
++    expect(() => settle(tx, wallet)).toThrow(/OPENING/);
++    expect(wallet.balance.toString()).toBe('0.00');
++    expect(wallet.version).toBe(1);
++  });
++});
++
++describe('Envelope dos eventos de liquidação', () => {
++  test('WIN conserva a referência resolvida e a causa chega aos dois eventos', () => {
++    const wallet = openWallet('100.00');
++    const bet = makeTx({ externalTransactionId: 'bet-1' });
++    settle(bet, wallet);
++    const tx = makeTx({ kind: K.Win, ref: bet.externalTransactionId });
++    const outcome = settleWager({
++      tx,
++      wallet,
++      reference: bet,
++      referenceAlreadyReversed: false,
++      now: T0,
++      ids: new SequentialIds('event'),
++      retryPolicy: FAST_RETRY,
++      correlationId: 'correlation-1',
++      causationId: 'request-1',
++    });
++    const envelopes = outcome.events.map((event) => event.toJSON());
++
++    expect(envelopes[0]).toMatchObject({
++      eventType: 'WagerTransactionProcessed',
++      data: { referenceTransactionId: bet.id },
++    });
++    expect(envelopes.map((event) => event.causationId)).toEqual(['request-1', 'request-1']);
++  });
++
++  test('pendência serializa a referência externa solicitada', () => {
++    const tx = makeTx({ kind: K.Refund, externalTransactionId: 'refund-1', ref: 'bet-ausente' });
++    const outcome = settle(tx, openWallet('0.00'));
++
++    expect(outcome.events[0]?.toJSON()).toMatchObject({
++      eventType: 'WagerTransactionPendingReference',
++      data: { externalTransactionId: 'refund-1', referenceExternalTransactionId: 'bet-ausente' },
++    });
++  });
++
++  test('rejeição serializa o ID da carteira junto ao código de falha', () => {
++    const tx = makeTx();
++    const outcome = settle(tx, openWallet('0.00'));
++
++    expect(outcome.events[0]?.toJSON()).toMatchObject({
++      eventType: 'WagerTransactionRejected',
++      data: { transactionId: tx.id, walletId: WALLET, failureCode: F.InsufficientFunds },
++    });
++  });
++});

@@ -41,3 +41,7 @@ Os dois controles já detectados pela suíte em `eda0c06` foram X10, que deixa a
 - `bun run test:unit --coverage --reporter=dots` passou com as três suítes sem mutações. TypeScript estrito incluindo `test/unit/` e `test/support/` passou na cópia com os testes complementares.
 - `bun run typecheck` e `bun run check:domain-purity` passaram em `test/g3-persistence`. Os 14 testes foram preparados em patch e exercitados em cópia. O handoff mantém `test/unit/` congelado. [Handoff](../gates/handoff.md#não-tocar)
 - Os cenários de persistência, HTTP e concorrência C1–C3 ficam no G3. Os testes deste relatório exercitam a reidratação no domínio. PostgreSQL, SQS e os demais casos fora do domínio têm seu ciclo descrito no review anterior. [Roadmap](../gates/roadmap.md) · [Testes fora do domínio](2026-11-28-cobertura-unitaria-g2.md#testes-complementares-fora-do-domínio)
+
+## Patch dos testes complementares
+
+O patch acrescenta 14 casos em `test/unit/persisted-state-coverage.test.ts`. Em uma cópia de `test/g3-persistence`, `git apply docs/reviews/2026-11-28-cobertura-unitaria-g3-persistence.patch` prepara a suíte de 224 testes para `bun run test:unit`. [Patch com os testes](2026-11-28-cobertura-unitaria-g3-persistence.patch)

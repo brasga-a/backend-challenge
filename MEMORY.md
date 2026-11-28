@@ -7,7 +7,7 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 08:50 BRT · por: Codex
+- **Atualizado em:** 2026-11-28 08:51 BRT · por: Codex
 - **Branch:** `test/g3-persistence` (a partir de `g3-persistence` em `eda0c06`).
 - **Gate:** G0, G1 e G2 fechados e em `main`. G3 ainda **não autorizado** no `handoff.md` (arquiteto precisa atualizar)
 - **Última base verificada:** `eda0c06`, com `4827a6c` no histórico. `bun run test:unit` → 210 pass; matrizes de mutações → 66/69 e 73/75.
@@ -17,6 +17,7 @@
 - **Próximo passo:** handoff do G3 (começa pela migration 0002, `spec/02`); triagem da revisão do G1 em `docs/reviews/2026-11-28-revisao-g1.md`
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Experimento:** a suíte de 210 casos detectou 2 das 20 mutações adicionais. Uma cópia com 14 testes propostos detectou 20. [Evidência local](docs/reviews/2026-11-28-cobertura-unitaria-g3-persistence.md).
+- **Patch de testes:** 14 casos complementares conferidos em cópia da branch. [Patch](docs/reviews/2026-11-28-cobertura-unitaria-g3-persistence.patch).
 - **Bloqueios:** handoff do G3. A análise e as correções dos testes do G3 foram adiadas pelo usuário até a implementação.
 
 ## Aprendizados e armadilhas
@@ -125,3 +126,9 @@
 - Evidência: `bun run test:unit --coverage --reporter=dots` → 153 pass / 95,07% antes, 210 pass / 98,14% depois e 224 pass / 98,89% na proposta. Matrizes → 33/69 e 49/75 antes, 66/69 e 73/75 depois. Matriz adicional → 2/20 antes e depois, 20/20 na proposta. `typecheck`, `check:domain-purity`, TypeScript estrito com os testes e `git apply --check` do patch passaram.
 - Commit: este commit (`docs(test): registra experimento unitário local na g3-persistence`).
 - Pendências: análise e correções dos testes após a implementação do G3, a pedido do usuário.
+
+### 2026-11-28 08:51 BRT · Codex · G2 (compartilhamento dos testes complementares)
+- Feito: versionei o patch de 14 casos e acrescentei instrução de reprodução ao review em `test/g3-persistence`.
+- Evidência: `git apply --check` → exit 0 · apliquei o patch em cópia isolada e rodei `bun run test:unit --reporter=dots` → 224 pass, 0 fail.
+- Commit: este commit (`docs(test): disponibiliza os testes complementares do experimento`).
+- Pendências: análise e correções dos testes depois da implementação do G3.
