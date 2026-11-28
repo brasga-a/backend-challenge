@@ -1,0 +1,190 @@
+import {
+  IdempotencyConflictError,
+  InvariantViolationError,
+  LockTimeoutError,
+  TransientError,
+  WalletNotFoundError,
+} from '../../../application/errors';
+import { classifyPersistenceError } from '../../../application/persistence-error';
+import type { Repositories, TransactionRunner } from '../../../application/ports';
+import type { Money } from '../../../shared/money';
+import type { Clock, IdGenerator } from '../../../shared/ports';
+import { OutboxMessage } from '../../messaging/domain/outbox-message';
+import { FailureCode } from '../domain/failure-code';
+import { ReferenceRetryPolicy } from '../domain/reference-retry-policy';
+import { computeWagerPayloadHash } from '../domain/wager-payload';
+import { settleWager } from '../domain/wager-settlement';
+import { WagerTransaction, type WagerTransactionKind } from '../domain/wager-transaction';
+import { classifyIdempotency } from './idempotency';
+import type { WagerResult } from './wager-result';
+
+/** DTO já validado na borda (HTTP/SQS), com `money` já parseado. */
+export interface WagerRequest {
+  providerId: string;
+  externalTransactionId: string;
+  playerId: string;
+  walletId: string;
+  roundId: string;
+  gameId: string;
+  kind: WagerTransactionKind;
+  money: Money;
+  referenceExternalTransactionId?: string | undefined;
+}
+
+export interface ProcessWagerCommand {
+  request: WagerRequest;
+  idempotencyKey: string;
+  correlationId: string;
+  causationId?: string | undefined;
+}
+
+/** Observação opcional (log/métrica na borda); o use case não depende de logger. */
+export interface ProcessWagerObserver {
+  uniqueRetry?(constraint: string): void;
+  reversalUniqueViolation?(): void;
+  failed?(transactionId: string, cause: unknown): void;
+  failedWriteFailed?(cause: unknown): void;
+}
+
+type AttemptOutcome = { type: 'DONE'; result: WagerResult } | { type: 'RETRY'; error: unknown };
+
+/**
+ * design/01 § ProcessWagerTransactionUseCase (sem o ramo da inbox, que é G4).
+ *
+ * Numa transação financeira (fork novo, lock_timeout 2s, statement_timeout 5s):
+ *   1. wallet FOR UPDATE (primeira leitura) → ausente: WALLET_NOT_FOUND, nada persiste;
+ *   2. idempotência sob o lock (ADR-004 Decision 5);
+ *   3. referência + alreadyReversed → settleWager (puro);
+ *   4. INSERT tx → INSERT ledger → UPDATE wallet WHERE version → INSERT outbox.
+ * Fora dela: 23505 tratado reexecuta uma vez em fork novo; invariante grava FAILED numa transação nova.
+ */
+export class ProcessWagerTransactionUseCase {
+  constructor(
+    private readonly runner: TransactionRunner,
+    private readonly ids: IdGenerator,
+    private readonly clock: Clock,
+    private readonly retryPolicy: ReferenceRetryPolicy = ReferenceRetryPolicy.DEFAULT,
+    private readonly observer: ProcessWagerObserver = {},
+  ) {}
+
+  async execute(cmd: ProcessWagerCommand): Promise<WagerResult> {
+    const payloadHash = computeWagerPayloadHash({ ...cmd.request, money: cmd.request.money.toJSON() });
+
+    const first = await this.attempt(cmd, payloadHash);
+    if (first.type === 'DONE') return first.result;
+
+    // uma única reexecução, em fork novo, recalculando tudo (ADR-004 Decision 6; ADR-007)
+    const second = await this.attempt(cmd, payloadHash);
+    if (second.type === 'DONE') return second.result;
+    throw new TransientError('violação de unicidade repetida após a reexecução', second.error);
+  }
+
+  private async attempt(cmd: ProcessWagerCommand, payloadHash: string): Promise<AttemptOutcome> {
+    // construída fora da transação: validação pura, sem I/O; id novo a cada tentativa
+    const candidate = this.newTransaction(cmd, payloadHash);
+    try {
+      const result = await this.runner.financial((repos) => this.process(repos, cmd, payloadHash, candidate));
+      return { type: 'DONE', result };
+    } catch (error) {
+      const action = classifyPersistenceError(error);
+      switch (action.type) {
+        case 'RETRY_ONCE':
+          this.observer.uniqueRetry?.(action.constraint);
+          return { type: 'RETRY', error };
+        case 'ALREADY_REVERSED_RETRY':
+          this.observer.reversalUniqueViolation?.();
+          return { type: 'RETRY', error };
+        case 'LOCK_TIMEOUT':
+          throw error instanceof LockTimeoutError ? error : new LockTimeoutError(error);
+        case 'TRANSIENT':
+          throw error instanceof TransientError ? error : new TransientError('falha transitória do banco', error);
+        case 'INVARIANT':
+          return { type: 'DONE', result: await this.recordFailed(cmd, payloadHash, error) };
+        case 'UNKNOWN':
+          throw error;
+      }
+    }
+  }
+
+  private async process(
+    repos: Repositories,
+    cmd: ProcessWagerCommand,
+    payloadHash: string,
+    tx: WagerTransaction,
+  ): Promise<WagerResult> {
+    const { request } = cmd;
+    const wallet = await repos.wallets.lockById(request.walletId);
+    if (!wallet) throw new WalletNotFoundError(request.walletId);
+
+    // sequencial: uma conexão por transação
+    const byKey = await repos.transactions.findByKey(request.providerId, cmd.idempotencyKey);
+    const byExt = await repos.transactions.findByExternal(request.providerId, request.externalTransactionId);
+    const idem = classifyIdempotency(byKey, byExt, payloadHash);
+    if (idem.type === 'CONFLICT') throw new IdempotencyConflictError(idem.reason);
+    if (idem.type === 'REPLAY') return { transaction: idem.tx, idempotentReplay: true };
+
+    const reference =
+      request.referenceExternalTransactionId === undefined
+        ? undefined
+        : await repos.transactions.findByExternal(request.providerId, request.referenceExternalTransactionId);
+    const alreadyReversed = reference && tx.isReversal() ? await repos.transactions.hasProcessedReversal(reference.id) : false;
+
+    const expectedVersion = wallet.version;
+    const outcome = settleWager({
+      tx,
+      wallet,
+      reference: reference ?? null,
+      referenceAlreadyReversed: alreadyReversed,
+      now: this.clock.now(),
+      ids: this.ids,
+      retryPolicy: this.retryPolicy,
+      correlationId: cmd.correlationId,
+      causationId: cmd.causationId,
+    });
+
+    // ordem fixa: a FK ledger → tx é imediata (R06)
+    await repos.transactions.insert(tx);
+    if (outcome.ledgerEntry) {
+      await repos.ledger.insert(outcome.ledgerEntry);
+      await repos.wallets.updateBalance(wallet, expectedVersion);
+    }
+    await repos.outbox.insertMany(outcome.events.map((event) => OutboxMessage.enqueue(event)));
+    return { transaction: tx, idempotentReplay: false };
+  }
+
+  /**
+   * ADR-010 §3: a transação financeira já sofreu rollback; grava a operação como FAILED numa transação nova,
+   * sem ledger, sem saldo e sem evento. Se essa gravação falhar, responde 500 sem transactionId.
+   */
+  private async recordFailed(cmd: ProcessWagerCommand, payloadHash: string, cause: unknown): Promise<WagerResult> {
+    const tx = this.newTransaction(cmd, payloadHash);
+    tx.fail(FailureCode.InternalInvariantViolation);
+    try {
+      await this.runner.transaction((repos) => repos.transactions.insert(tx));
+    } catch (writeError) {
+      this.observer.failedWriteFailed?.(writeError);
+      throw new InvariantViolationError('violação de invariante; a gravação de FAILED também falhou', cause);
+    }
+    this.observer.failed?.(tx.id, cause);
+    return { transaction: tx, idempotentReplay: false };
+  }
+
+  private newTransaction(cmd: ProcessWagerCommand, payloadHash: string): WagerTransaction {
+    const r = cmd.request;
+    return WagerTransaction.create({
+      id: this.ids.next(),
+      providerId: r.providerId,
+      externalTransactionId: r.externalTransactionId,
+      idempotencyKey: cmd.idempotencyKey,
+      payloadHash,
+      walletId: r.walletId,
+      playerId: r.playerId,
+      roundId: r.roundId,
+      gameId: r.gameId,
+      kind: r.kind,
+      money: r.money,
+      referenceExternalTransactionId: r.referenceExternalTransactionId,
+      createdAt: this.clock.now(),
+    });
+  }
+}

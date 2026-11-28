@@ -1,3 +1,4 @@
+import { InvalidTransactionStateError } from '../../../../shared/errors';
 import type { MoneyProps } from '../../../../shared/money';
 import type { LedgerDirection, WalletLedgerEntry } from '../../../wallet/domain/ledger-entry';
 import type { Wallet } from '../../../wallet/domain/wallet';
@@ -59,7 +60,7 @@ export class WagerTransactionProcessed extends IntegrationEvent<WagerTransaction
   readonly version = 1;
 
   static from(tx: WagerTransaction, ctx: EventContext): WagerTransactionProcessed {
-    if (!tx.resultBalance) throw new Error('processed transaction must carry resultBalance');
+    if (!tx.resultBalance) throw new InvalidTransactionStateError('processed transaction must carry resultBalance');
     return new WagerTransactionProcessed({
       ...ctx,
       aggregateId: tx.id,
@@ -97,7 +98,7 @@ export class WagerTransactionRejected extends IntegrationEvent<WagerTransactionR
   readonly version = 1;
 
   static from(tx: WagerTransaction, ctx: EventContext): WagerTransactionRejected {
-    if (!tx.failureCode) throw new Error('rejected transaction must carry failureCode');
+    if (!tx.failureCode) throw new InvalidTransactionStateError('rejected transaction must carry failureCode');
     return new WagerTransactionRejected({
       ...ctx,
       aggregateId: tx.id,
@@ -133,7 +134,7 @@ export class WagerTransactionPendingReference extends IntegrationEvent<WagerTran
   static from(tx: WagerTransaction, ctx: EventContext): WagerTransactionPendingReference {
     const next = tx.nextAttemptAt;
     if (!tx.referenceExternalTransactionId || !next) {
-      throw new Error('pending-reference transaction must carry reference and nextAttemptAt');
+      throw new InvalidTransactionStateError('pending-reference transaction must carry reference and nextAttemptAt');
     }
     return new WagerTransactionPendingReference({
       ...ctx,

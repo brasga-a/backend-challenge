@@ -1,3 +1,4 @@
+import { InvalidTransactionStateError } from '../../../shared/errors';
 import type { IdGenerator } from '../../../shared/ports';
 import type { IntegrationEvent } from '../../messaging/domain/integration-event';
 import {
@@ -42,7 +43,7 @@ export interface SettlementOutcome {
 export function settleWager(input: SettlementInput): SettlementOutcome {
   const { tx, wallet, now, ids } = input;
   if (tx.isTerminal()) {
-    throw new Error(`cannot settle terminal transaction ${tx.id}`);
+    throw new InvalidTransactionStateError(`cannot settle terminal transaction ${tx.id}`);
   }
 
   const decision = decide(input);

@@ -79,8 +79,8 @@ Pré-requisitos R03–R08 e R15 **decididos e documentados** no F1 (ADR-001/002/
 1. [x] EntitySchemas sobre tipos de linha + mappers `rehydrate`/`Money.fromStored` (Wallet, LedgerEntry, WagerTransaction, Inbox, Outbox). → teste de ida e volta com `"9999999999999999.99"`
 2. [x] Repositórios com `em.fork()` por operação; `SELECT … FOR UPDATE` da wallet (ADR-001).
 3. [x] `CreateWalletUseCase` + consultas (wallet, transação, ledger com cursor).
-4. [ ] `ProcessWagerTransactionUseCase` conforme `design/01-use-cases.md`, usando `settleWager()`; idempotência em 2 camadas (ADR-004), retry único após violação de unique em novo fork.
-5. [ ] Outbox gravada na **mesma** transação (sem publicar).
+4. [x] `ProcessWagerTransactionUseCase` conforme `design/01-use-cases.md`, usando `settleWager()`; idempotência em 2 camadas (ADR-004), retry único após violação de unique em novo fork.
+5. [x] Outbox gravada na **mesma** transação (sem publicar).
 6. [ ] Controllers + envelope de erro de `spec/03-api.md` (200/201/202/400/409/422/503).
 7. [x] Helper `assertLedgerConsistent` validado (com e sem OPENING, wallet vazia — R15).
 8. [ ] Integração: atomicidade (falha antes do commit), 409, 422, 400, 503.

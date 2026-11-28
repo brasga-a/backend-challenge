@@ -7,14 +7,14 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 10:43 BRT · por: Claude
+- **Atualizado em:** 2026-11-28 10:48 BRT · por: Claude
 - **Branch:** `g3-persistence` (de `docs/architecture` + `merge --no-ff origin/main`; commits locais, sem push)
 - **Gate:** G0, G1 e G2 fechados. **G3 autorizado** no `handoff.md` (2026-11-28 10:21 BRT), plano em `docs/plans/2026-11-28-plano-g3.md` (D1–D8 aprovadas)
 - **Último commit verde:** `test(g2): fortalece testes unitários (mutation testing)` (ver `git log -1`); `bun run test:unit` 210 pass; matriz de mutações 66/69 (3 equivalentes)
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** G3 passo 6: ProcessWagerTransactionUseCase + outbox na mesma transação
+- **Próximo passo:** G3 passo 7: controllers HTTP, validação zod e envelope de erro
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: testes unitários rodam numa cópia na nuvem e o push sai por bundle
 
@@ -102,4 +102,10 @@
 - Feito: CreateWalletUseCase (OPENING PROCESSED + ledger v1 + 2 eventos na outbox; saldo 0 só a wallet; 23505 uq_wallet_player_currency → WALLET_ALREADY_EXISTS), WalletQueries (wallet, ledger DESC com cursor base64url {"v"}, limit+1), TransactionQueries (id e provider+external), UuidV7Generator e SystemClock em src/infrastructure/system.ts
 - Evidência: test:unit 286 pass; test:integration 22 pass (8 arquivos); typecheck:tests OK; check:domain-purity OK
 - Commit: feat(g3): criação de wallet e consultas
+- Pendências: nenhuma
+
+### 2026-11-28 10:48 BRT · Claude · G3 passo 6 (G3.4 + G3.5)
+- Feito: ProcessWagerTransactionUseCase (lock → WALLET_NOT_FOUND → classifyIdempotency → referência/alreadyReversed → settleWager → tx → ledger → updateBalance → outbox na mesma transação; retry único em fork novo para uq_tx_provider_key/external e uq_tx_single_reversal; INVARIANT grava FAILED em transação nova), classifyIdempotency e toHttpResult puros, D7 (InvalidTransactionStateError em wager-settlement.ts e wagering-events.ts)
+- Evidência: test:unit 298 pass; test:integration 34 pass (9 arquivos); typecheck e typecheck:tests OK; check:domain-purity OK
+- Commit: feat(g3): processamento de apostas
 - Pendências: nenhuma
