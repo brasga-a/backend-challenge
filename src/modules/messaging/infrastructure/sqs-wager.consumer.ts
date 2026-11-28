@@ -16,6 +16,14 @@ import { parseWagerMessage } from '../application/wager-message';
 
 export const WAGER_CONSUMER_NAME = 'wager-transactions-consumer';
 
+/**
+ * `consumerName` da inbox por provider (plano do G8, D13; revisão A M3): o `messageId` é escolhido pelo produtor
+ * e dois providers podem repetir o mesmo valor. A chave continua `(consumerName, messageId)` (README §10).
+ */
+export function inboxConsumerName(providerId: string): string {
+  return `${WAGER_CONSUMER_NAME}:${providerId}`;
+}
+
 /** Métricas da fila (design/03); wallet inexistente e conflito já contam na borda do use case. */
 export interface ConsumerMetrics {
   retried(reason: string): void;
@@ -282,7 +290,7 @@ export class SqsWagerConsumer implements BackgroundWorker {
             idempotencyKey,
             correlationId: messageId,
             causationId: messageId,
-            inbox: { consumerName: WAGER_CONSUMER_NAME, messageId },
+            inbox: { consumerName: inboxConsumerName(request.providerId), messageId },
           },
           'sqs',
         );

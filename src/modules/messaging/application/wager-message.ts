@@ -12,7 +12,8 @@ export const WAGER_MESSAGE_TYPE = 'WagerTransactionRequested';
  * do HTTP. `messageId` vai até 128 caracteres porque também é o `MessageDeduplicationId` (limite do SQS).
  */
 const wagerMessageSchema = z.strictObject({
-  messageId: z.string().min(1).max(128),
+  // ASCII visível, como o SQS aceita em MessageDeduplicationId (plano do G8, D13; revisão A B2)
+  messageId: z.string().regex(/^[!-~]{1,128}$/, 'messageId: 1 a 128 caracteres ASCII visíveis, sem espaço'),
   type: z.literal(WAGER_MESSAGE_TYPE),
   occurredAt: z.iso.datetime(),
   data: z.strictObject({ ...wagerRequestShape, idempotencyKey: idempotencyKeySchema }),
