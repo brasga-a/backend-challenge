@@ -112,8 +112,8 @@ Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transa
 4. [x] **Evidência G6:** delta de `idempotent_replays_total = 49` após C1 (R15); divergência forjada → `consistent:false` + métrica, depois restaurar fixture.
 
 ## G7 — Entrega
-1. [ ] `bun run test:load` + `test/load/REPORT.md` (cortável).
+1. [x] `bun run test:load` + `test/load/REPORT.md` (cortável).
 2. [ ] README do projeto: setup, comandos, credenciais de dev, 3 instâncias (mantendo o enunciado identificável — R16).
 3. [ ] ARCHITECTURE atualizado com mudanças e limitações reais; R17 editorial.
 4. [ ] `validation-checklist.md` sem BLOCKER/MAJOR; coluna "Implementado" preenchida.
-5. [ ] **Evidência G7:** `docker compose -f docker-compose.test.yml down -v && docker compose -f docker-compose.test.yml up -d --wait && bun test` verde do zero.
+5. [ ] **Evidência G7:** `docker compose -f docker-compose.test.yml down -v && docker compose -f docker-compose.test.yml up -d --wait && bun run migration:up && bun run test` verde do zero (`bun run test`, não `bun test` puro: plano do G7 D13); `bun run smoke` com 3 réplicas.
