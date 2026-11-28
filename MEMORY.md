@@ -6,17 +6,16 @@
 
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
-
-- **Atualizado em:** 2026-11-28 17:20 BRT · por: Claude
-- **Branch:** `g7-delivery` (de `origin/g6-observability` em `b2e3472`), pushed; PR do G7 com base `g6-observability` (troca para `main` depois do merge do #6). Quando o PR #6 entrar, atualizar com `git merge origin/main` (nunca rebase)
-- **Gate:** G0–G5 na `main`. G6 no PR #6 (aguarda merge). **G7 implementado** (plano `docs/plans/2026-11-28-plano-g7.md`, D1–D16 aprovados; roadmap G7.1–G7.5 e F3.6 `[x]`); aguarda revisão do arquiteto
-- **Último commit verde:** `docs(g7): evidência do gate`. Do zero: test:schema ok; `bun run test` 582 pass (431 unit + 142 integração + 9 concorrência); typecheck, typecheck:tests, purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g7.md`
-- **Carga (`53d712c`):** 355 ops/s (3 inst., 100 wallets), 124 (hot wallet), 258 (1 inst.); 0 409, 0 lock timeout, ledger ok. Achados: outbox ≈ 40 eventos/s por instância (ADR-012 *Proposed*), hot wallet acima do gatilho da ADR-001 (ADR-013 *Proposed*)
+- **Atualizado em:** 2026-11-28 17:35 BRT · por: Claude (revisão de conformidade)
+- **Branch:** `main` em `c620567` (G0–G7 mergeados: PR #6 → `2b6c947`, PR #7 → `c620567`). Revisão de conformidade na branch `review-conformidade` (só docs)
+- **Gate:** G0–G7 concluídos e na `main`. Não há gate autorizado em aberto; o `handoff.md` ainda mostra o G7 "autorizado" e o G6 "aguardando merge" (só o arquiteto edita)
+- **Último commit verde:** `c620567`. Evidência do zero no G7: test:schema ok; `bun run test` 582 pass; typecheck, typecheck:tests, purity ok (`docs/reviews/2026-11-28-evidencia-g7.md`). Na revisão: `bun run test:unit` 431 pass, typecheck e purity ok
+- **Carga (`53d712c`):** 355 ops/s (3 inst., 100 wallets), 124 (hot wallet), 258 (1 inst.); 0 409, 0 lock timeout, ledger ok. Outbox ≈ 40 eventos/s por instância (ADR-012 *Proposed*); hot wallet acima do gatilho da ADR-001 (ADR-013 *Proposed*)
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x · pino 10.4 (direto) · prom-client 15
 - **Como rodar:** testes → compose de testes `up -d --wait` + `bun run migration:up` + `bun run test`; carga → `bun run test:load`; dev → `docker compose up -d --wait --scale app=3` + `bun run smoke` (nesta máquina `env APP_PORTS=3100-3102 …` e `--base-port 3100`)
 - **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret`
-- **Próximo passo:** revisão do G7 pelo arquiteto; decisão sobre ADR-012/013 (propostas, nada implementado); merge do #6 e depois do G7
+- **Próximo passo:** decisões do arquiteto sobre a revisão `docs/reviews/2026-11-28-conformidade-codigo-arquitetura-readme.md` (D-01 erros de conexão viram `FAILED`; D-02 WIN múltiplo/após reversão sem interpretação; D-03…D-07), sobre ADR-012/013, e atualização do `handoff.md`
 - **Bloqueios:** nenhum
 
 ## Aprendizados e armadilhas
@@ -31,6 +30,7 @@
 - Na nuvem, `docker build` da app falha com `SELF_SIGNED_CERT_IN_CHAIN` (proxy): construir `wagering-app:dev` com Dockerfile temporário que copia `/root/.ccr/ca-bundle.crt` (`--build-context ca=/root/.ccr`, `NODE_EXTRA_CA_CERTS`) e subir com `--no-build`. Docker Hub pode dar 429: repetir o `docker pull`.
 - Publisher da outbox espera 200 ms entre ciclos mesmo com lote cheio (`busyDelayMs`): teto ≈ 40 eventos/s por instância (REPORT de carga).
 - `bun run test` (preload + `--timeout 60000`) roda unit + integração + concorrência num processo só sem interferência (G7).
+- O MikroORM embrulha **todo** erro do driver em `DriverException` copiando o `code` (inclusive `ECONNRESET` de socket): classificar por SQLSTATE precisa tratar códigos que não são SQLSTATE. Num script fora do repo, importe o `@mikro-orm/*` do `node_modules` do repo, senão o `instanceof` falha (outra cópia).
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
 
 - `CLAUDE.md` e `GEMINI.md` só importam `AGENTS.md`; não coloque regras neles.
@@ -128,3 +128,9 @@
 - Evidência: do zero: test:schema ALL PASSED; `bun run test` 582 pass/0 fail; typecheck, typecheck:tests, purity OK; `bun run test:load --scenario all` 3 cenários válidos (`53d712c`); `bun run smoke` 12/12. `docs/reviews/2026-11-28-evidencia-g7.md`.
 - Commit: `chore(g7): …` … `docs(g7): evidência do gate`
 - Pendências: revisão do arquiteto; decisão das ADR-012/013; merge do PR #6 e depois `git merge origin/main` na `g7-delivery` e PR do G7.
+
+### 2026-11-28 17:35 BRT · Claude · revisão de conformidade (pós-G7)
+- Feito: registrado o merge do G6 (PR #6, `2b6c947`) e do G7 (PR #7, `c620567`) na `main` às 17:01 BRT, a pedido do braga ("Suba o PR 6, depois o 7"); a entrada anterior ainda dizia "aguarda merge". Revisão do código contra ADR-001…013, ARCHITECTURE, spec, design e o enunciado: `docs/reviews/2026-11-28-conformidade-codigo-arquitetura-readme.md` (matriz README → código, ADR → código, 7 divergências priorizadas). Nenhum código de produção alterado.
+- Evidência: `bun run test:unit` → 431 pass/0 fail; `bun run typecheck` ok; `bun run check:domain-purity` ok; scripts dos apêndices A e B do relatório (classificação de erros e `decide()` reais).
+- Commit: `docs(review): conformidade código × arquitetura × README` (branch `review-conformidade`)
+- Pendências: decisões do arquiteto sobre D-01 (erros de conexão com `code`, `40P01` e outros SQLSTATE não listados viram `FAILED`), D-02 (WIN múltiplo e WIN de BET revertida sem interpretação documentada), D-03…D-07 e ADR-012/013; `handoff.md` ainda com o G6/G7 antigos (só o arquiteto edita).
