@@ -7,14 +7,14 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 11:35 BRT · por: Claude
-- **Branch:** `g4-messaging` (de `5a371f4`, handoff do G4 sobre a `main` `815df5d`)
-- **Gate:** G0–G3 fechados (G3 na `main` pelo PR #3). **G4 autorizado** no `handoff.md`; plano escrito em `docs/plans/2026-11-28-plano-g4.md`, **aguardando aprovação** (D1–D12). Nenhum código do G4 ainda
-- **Último commit verde:** `815df5d` (merge do G3). Evidência do G3: `docs/reviews/2026-11-28-evidencia-g3.md`
+- **Atualizado em:** 2026-11-28 13:15 BRT · por: Claude
+- **Branch:** `g4-messaging` (pushed em `origin/g4-messaging`; PR para a `main` aberto, aguardando revisão)
+- **Gate:** G0–G3 fechados (G3 na `main`, PR #3). **G4 implementado** (plano `docs/plans/2026-11-28-plano-g4.md`, D1–D12 aprovados; roadmap G4.1–G4.8 `[x]`); aguarda revisão do arquiteto e merge
+- **Último commit verde:** `docs(g4): evidência do gate` (ver `git log -1`). Do zero: test:schema ok; unit 341, integration 75, concurrency 9 (C1–C8) pass; typecheck, typecheck:tests e purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g4.md`
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** arquiteto aprova o plano do G4 (e, se quiser, registra no `handoff.md`); depois passo 0 do plano
+- **Próximo passo:** revisão/merge do G4; depois handoff do G5 (auth) ou G6 (métricas: ligar os ganchos do D1 ao `prom-client`)
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
@@ -168,4 +168,10 @@
 - Evidência: `bun run test:integration` → 75 pass, 0 fail (19 arquivos, 136 s).
 - Commit: `test(g4): integração de mensageria`
 - Pendências: passo 8 (C4–C8 e evidência).
+
+### 2026-11-28 13:15 BRT · Claude · G4 passo 8 (G4.8) — gate G4 concluído
+- Feito: C4 (3 instâncias, HTTP round-robin + fila na mesma wallet), C5 (crash depois do commit e antes do ack → replay pela inbox), C6 (2 publishers, 220 eventos de 100 BETs reais, interseção vazia), C7 (REFUND pela fila antes da BET), C8 (SIGKILL nas 3 instâncias com fila e outbox pendentes → 3 novas drenam tudo). Evidência em `docs/reviews/2026-11-28-evidencia-g4.md`; critério de saída do plano marcado.
+- Evidência: do zero (compose down -v/up): migration:up 0001+0002; test:schema ALL PASSED; test:unit 341 pass; test:integration 75 pass; test:concurrency 9 pass; typecheck, typecheck:tests e check:domain-purity OK; `domain/`, `shared/` e testes do G2 intocados.
+- Commit: `test(g4): concorrência C4–C8` + `docs(g4): evidência do gate`
+- Pendências: revisão do arquiteto e merge na `main` por PR com merge commit.
 

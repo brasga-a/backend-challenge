@@ -96,7 +96,7 @@ Pré-requisitos R09–R13 **decididos e documentados** no F2: ADR-004 (inbox), A
 5. [x] `PendingReferenceWorker` com backoff, limite, TTL e evento.
 6. [x] Fault injection (`FAULT_INJECT=crash_after_commit_before_ack` etc.).
 7. [x] Integração: redelivery, retry/DLQ, publishers concorrentes, restart.
-8. [ ] **Evidência G4:** C4–C8 verdes + `assertLedgerConsistent`.
+8. [x] **Evidência G4:** C4–C8 verdes + `assertLedgerConsistent`.
 
 ## G5 — Auth (cortável)
 Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transações, 404 para outras; wallet/ledger só `operator`). Se G5 for cortado: `AuthGuard` no-op atrás de `TokenVerifierPort` + desenho documentado no ARCHITECTURE (README §2).
