@@ -2,6 +2,7 @@
 
 > Agentes: implemente **somente** o que está aqui. Ao fechar o gate, o arquiteto atualiza este arquivo.
 > Atualizado em 2026-11-28 11:20 BRT por pedido escrito do arquiteto ("Atualize o handoff"), após o merge do G3 na `main` (PR #3).
+> Atualizado em 2026-11-28 11:38 BRT por pedido escrito do arquiteto ("Aprovo do D1 a D12, pode alterar o handoff e implementar"): plano do G4 aprovado.
 
 ## Estado
 
@@ -16,7 +17,7 @@
 
 ## G4 — Mensageria e falhas (autorizado)
 
-Passo a passo: `roadmap.md` § G4 (G4.1–G4.8). Decisões já tomadas: ADR-004 (inbox), ADR-005 (publisher, `SKIP LOCKED`, lote 10), ADR-009 (lease/TTL das pendências), ADR-011 (consumer, destino por falha, DLQ, shutdown), `spec/04` (eventos v1), `design/02` (mensageria e fault injection). Antes de codar, o agente escreve o plano em `docs/plans/AAAA-MM-DD-plano-g4.md` e o arquiteto aprova, como no G3.
+Passo a passo: `roadmap.md` § G4 (G4.1–G4.8). Decisões já tomadas: ADR-004 (inbox), ADR-005 (publisher, `SKIP LOCKED`, lote 10), ADR-009 (lease/TTL das pendências), ADR-011 (consumer, destino por falha, DLQ, shutdown), `spec/04` (eventos v1), `design/02` (mensageria e fault injection). Plano aprovado: [`docs/plans/2026-11-28-plano-g4.md`](../plans/2026-11-28-plano-g4.md) (D1–D12 na recomendação). Métricas do G4 só como ganchos e log; `prom-client` e `/metrics` no G6. Env de tempo (D3) só honradas com `NODE_ENV=test`.
 
 ### Fazer
 - **Consumer SQS** chamando o **mesmo** `ProcessWagerTransactionUseCase`; ramo da inbox na mesma transação, depois do lock da wallet, com hash de envelope (ADR-004 Decision 1); ack só depois do commit.
@@ -30,6 +31,7 @@ Passo a passo: `roadmap.md` § G4 (G4.1–G4.8). Decisões já tomadas: ADR-004 
 
 ### Pode tocar
 - Arquivos novos em `test/unit/` para funções puras da `application` e da mensageria.
+- Helpers novos ou ampliados em `test/support/` (filas por arquivo de teste, `startApp` com prontidão por stdout e `kill`).
 - Código do G3 fora de `domain/` quando o G4 exigir (ex.: ramo `inbox?` do use case, módulos Nest, `main.ts`), sem mudar o contrato HTTP de `spec/03`.
 
 ### Não fazer ainda

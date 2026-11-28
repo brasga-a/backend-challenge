@@ -7,16 +7,16 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 10:59 BRT · por: Claude
-- **Branch:** `g3-persistence` (pushed em `origin/g3-persistence`; nada em `main` nem em `docs/architecture`)
-- **Gate:** G0, G1 e G2 fechados. **G3 implementado** (passos 0–9 do plano `docs/plans/2026-11-28-plano-g3.md`, roadmap G3.0–G3.9 `[x]`); aguarda revisão do arquiteto
-- **Último commit verde:** `docs(g3): evidência do gate` (ver `git log -1`). Do zero: test:schema ok; unit 298, integration 44, concurrency 4 pass; typecheck/purity ok; mutações 66/69 (3 equivalentes). Evidência: `docs/reviews/2026-11-28-evidencia-g3.md`
+- **Atualizado em:** 2026-11-28 11:35 BRT · por: Claude
+- **Branch:** `g4-messaging` (de `5a371f4`, handoff do G4 sobre a `main` `815df5d`)
+- **Gate:** G0–G3 fechados (G3 na `main` pelo PR #3). **G4 autorizado** no `handoff.md`; plano escrito em `docs/plans/2026-11-28-plano-g4.md`, **aguardando aprovação** (D1–D12). Nenhum código do G4 ainda
+- **Último commit verde:** `815df5d` (merge do G3). Evidência do G3: `docs/reviews/2026-11-28-evidencia-g3.md`
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** revisão do G3 pelo arquiteto; depois handoff do G4
+- **Próximo passo:** arquiteto aprova o plano do G4 (e, se quiser, registra no `handoff.md`); depois passo 0 do plano
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
-- **Bloqueios:** nenhum. 4 perguntas ao arquiteto na evidência do G3 (pool × rajada, código do 404, corpo do 500 FAILED, ADR-004 R5). O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
+- **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
 ## Aprendizados e armadilhas
 - Pool de 10 com `acquireTimeoutMillis` 1500: 200 requests simultâneos podem dar 503 TRANSIENT por espera de conexão; testes de concorrência reenviam com a mesma key (contrato ADR-010).
@@ -128,3 +128,9 @@
 - Evidência: do zero (compose down -v/up): migration:up 0001+0002; test:schema ALL PASSED; test:unit 298 pass; test:integration 44 pass; test:concurrency 4 pass; typecheck e typecheck:tests OK; check:domain-purity OK; mutações 66/69 mortas, sobrevivem só W4, W5, L2 (equivalentes)
 - Commit: test(g3): concorrência C1–C3 + docs(g3): evidência do gate
 - Pendências: 4 perguntas ao arquiteto na evidência (pool × rajada, código do 404, corpo do 500, ADR-004 R5)
+
+### 2026-11-28 11:35 BRT · Claude · G4 (plano)
+- Feito: plano `docs/plans/2026-11-28-plano-g4.md` (passo 0 de preparação + G4.1–G4.8; decisões D1–D12 para o arquiteto: métricas como ganchos até o G6, erro desconhecido = transitório, env de tempo só em teste, schema strict da mensagem, ordem entre pendentes irmãs, prontidão sem HTTP, prova de publicação por log por causa da dedup de 5 min do FIFO, massa do C6, transitório por lock segurado, filas por arquivo de teste, crash por SIGKILL, laço do consumer por lote). Conferido contra o README §7.1, §10, §11, §13: nenhuma ADR do G4 contraria o enunciado.
+- Evidência: só documentação.
+- Commit: não commitado (aguarda aprovação)
+- Pendências: aprovação do plano; roadmap G4 continua `[ ]`.
