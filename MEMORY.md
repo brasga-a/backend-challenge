@@ -7,14 +7,14 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 10:30 BRT · por: Claude
+- **Atualizado em:** 2026-11-28 10:32 BRT · por: Claude
 - **Branch:** `g3-persistence` (de `docs/architecture` + `merge --no-ff origin/main`; commits locais, sem push)
 - **Gate:** G0, G1 e G2 fechados. **G3 autorizado** no `handoff.md` (2026-11-28 10:21 BRT), plano em `docs/plans/2026-11-28-plano-g3.md` (D1–D8 aprovadas)
 - **Último commit verde:** `test(g2): fortalece testes unitários (mutation testing)` (ver `git log -1`); `bun run test:unit` 210 pass; matriz de mutações 66/69 (3 equivalentes)
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
 - **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5
 - **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
-- **Próximo passo:** G3 passo 2 do plano (preload, `assertLedgerConsistent`, health)
+- **Próximo passo:** G3 passo 3 do plano (EntitySchemas e mappers)
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: testes unitários rodam numa cópia na nuvem e o push sai por bundle
 
@@ -33,7 +33,8 @@
 - `design/01` passos 5–6: ledger precisa ser inserido **depois** da tx (FK imediata) — R06.
 - Wallet aberta com saldo 0 começa em `version 1` sem lançamento; 1º lançamento é v2 — R15.
 - Nunca marque passos do roadmap com substituição global (`5. [ ]` → `5. [x]` marcou G3.5/G4.5/G7.5 sem implementação no `1a02a8b`); edite a linha exata.
-- `tsconfig.json` não inclui `test/`: o `typecheck` não checa testes. Para checar, use um tsconfig temporário que estenda o principal com `test/unit` e `test/support`.
+- `tsconfig.json` não inclui `test/`: use `bun run typecheck:tests` (`tsconfig.test.json`) para checar os testes.
+- O preload dos testes de integração vai por `--preload` nos scripts, não pelo `bunfig.toml`: um preload global exigiria infraestrutura também no `test:unit` (o `process.argv` do preload não diz quais arquivos rodam).
 - `bun --env-file` **não** sobrescreve variáveis já definidas no shell (`env NODE_ENV=development bun --env-file=.env.test …` imprime `development`; conferido no Bun 1.4.4). Por isso a guarda do `down` não depende de `NODE_ENV`.
 - O container da nuvem do Claude Code tem `dockerd`: `dockerd &` + `docker compose -f docker-compose.test.yml up -d --wait` roda a suíte de integração lá quando a VM do dispositivo não tem Bun.
 
@@ -76,4 +77,10 @@
 - Feito: `migrations/sql/0002_result_balance_currency_and_reversal_resolved.{up,down}.sql` exatamente como em `spec/02` + `Migration0002ResultBalanceCurrency`; `schema-check.sql` com 2 casos novos (reversão PROCESSED sem referência resolvida; saldo sem moeda) e as linhas existentes com `result_balance_amount` ganhando `result_balance_currency`.
 - Evidência: `migration:up` → `test:schema` (24 checagens ok, ALL PASSED) → `migration:down` até zero → `migration:up` → `test:schema` verde.
 - Commit: `feat(g3): migration 0002`
+- Pendências: nenhuma
+
+### 2026-11-28 10:32 BRT · Claude · G3 passo 2 / roadmap G3.7 (preload, assertLedgerConsistent, health)
+- Feito: preload `test/support/setup.ts` (aplica o `.env.test` por cima do env, guardas, checa PG e LocalStack com dica do compose, `migration:up`, filas da execução com DLQ e apaga no fim) passado por `--preload` nos scripts; `assertLedgerConsistent`, `startApp` (Bun.spawn + porta livre + espera do ready), `pollUntil`, `testDb` (Bun.sql); testes do helper (com OPENING, aberta em 0 com v2, vazia e 4 divergências forjadas), contrato do health (T7) e timeout de 1 s com PG pausado (T5); `typecheck:tests`.
+- Evidência: `bun run test:integration` → 12 pass (4 arquivos); `test:unit` → 233 pass; `typecheck:tests` OK.
+- Commit: `test(g3): preload e assertLedgerConsistent`
 - Pendências: nenhuma
