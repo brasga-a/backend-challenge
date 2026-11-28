@@ -3,8 +3,10 @@ import { type RunningApp, startApp } from '../support/app';
 import { assertLedgerConsistent } from '../support/assert-ledger-consistent';
 import { newId, testDb } from '../support/db';
 import { createWalletHttp, submitWagerRetrying, wagerBody } from '../support/http';
+import { metricDelta, readMetrics } from '../support/metrics';
 
 // C1 (design/04; INV-I01): a mesma BET 50× em paralelo → 1 aplicada, 49 replays idênticos.
+// Evidência do G6 (roadmap G6.4): delta de idempotent_replays_total = 49 e de wager_transactions_total = 1 (D5).
 let app: RunningApp;
 beforeAll(async () => {
   app = await startApp();
@@ -19,7 +21,9 @@ describe('C1: mesma BET 50× em paralelo', () => {
     const body = wagerBody(w, { money: { amount: '25.00', currency: 'BRL' } });
     const key = `key-${newId()}`;
 
+    const metricsBefore = await readMetrics(app.baseUrl);
     const responses = await Promise.all(Array.from({ length: 50 }, () => submitWagerRetrying(app.baseUrl, body, key)));
+    const metricsAfter = await readMetrics(app.baseUrl);
 
     const statuses = responses.map((r) => r.status).sort();
     expect(statuses.filter((s) => s === 201)).toHaveLength(1);
@@ -41,6 +45,9 @@ describe('C1: mesma BET 50× em paralelo', () => {
     expect(debits?.n).toBe(1);
     const [wallet] = (await sql`select balance_amount::text as a, version from wallets where id = ${w.walletId}`) as { a: string; version: number }[];
     expect(wallet).toEqual({ a: '975.00', version: 2 });
+    // cada um dos 50 pedidos termina numa única resposta final (503 reenviado com a mesma key não é replay)
+    expect(metricDelta(metricsBefore, metricsAfter, 'idempotent_replays_total', { source: 'http' })).toBe(49);
+    expect(metricDelta(metricsBefore, metricsAfter, 'wager_transactions_total', { kind: 'BET', status: 'PROCESSED', source: 'http' })).toBe(1);
     await assertLedgerConsistent(w.walletId);
   });
 });
