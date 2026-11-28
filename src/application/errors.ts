@@ -43,10 +43,15 @@ export class NotFoundError extends ApplicationError {
   }
 }
 
-/** 400 (cursor inválido etc.). */
+/** Códigos de request da ADR-010 §1 que saem como 400. */
+export type RequestValidationCode = 'VALIDATION_ERROR' | 'INVALID_MONEY' | 'KIND_NOT_ALLOWED' | 'IDEMPOTENCY_KEY_REQUIRED';
+
+/** 400 (payload, header, cursor inválido etc.). Não persiste nada. */
 export class RequestValidationError extends ApplicationError {
-  readonly code = 'VALIDATION_ERROR';
-  constructor(message: string) {
+  constructor(
+    message: string,
+    readonly code: RequestValidationCode = 'VALIDATION_ERROR',
+  ) {
     super(message);
   }
 }
