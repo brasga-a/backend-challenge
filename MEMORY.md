@@ -7,15 +7,16 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 15:35 BRT · por: Claude
-- **Branch:** `g6-observability` (da `main` em `4b7d53f`, merge do PR #5)
-- **Gate:** G0–G5 fechados (G5 na `main`, PR #5). **G6 em planejamento**: plano `docs/plans/2026-11-28-plano-g6.md` (passo 0 + G6.1–G6.4 em 6 commits; decisões D1–D14) aguarda aprovação do arquiteto; roadmap G6 continua `[ ]`; `handoff.md` ainda é o do G5
-- **Último commit verde:** `4b7d53f` (main). Evidência do G5: `docs/reviews/2026-11-28-evidencia-g5.md` (unit 382, integration 121, concurrency 9)
+- **Atualizado em:** 2026-11-28 16:00 BRT · por: Claude
+- **Branch:** `g6-observability` (da `main` em `4b7d53f`), pushed em `origin/g6-observability`; PR para a `main` aberto, aguardando revisão
+- **Gate:** G0–G5 fechados (G5 na `main`, PR #5). **G6 implementado** (plano `docs/plans/2026-11-28-plano-g6.md`, D1–D14 aprovados; roadmap G6.1–G6.4 `[x]`); aguarda revisão do arquiteto e merge
+- **Último commit verde:** `docs(g6): evidência do gate`. Do zero: test:schema ok; unit 416, integration 142, concurrency 9 (C1–C8) pass; typecheck, typecheck:tests e purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g6.md`
 - **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 (sem token) · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
-- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x · pino 10 e prom-client 15 já no `package.json` (sem uso até o G6); `nestjs-pino` sem uso (D1 propõe remover)
-- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` (sobe Keycloak) + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
+- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x · pino 10.4 (direto, sem `nestjs-pino`) · prom-client 15
+- **Observabilidade:** logs em `src/infrastructure/log.ts` (`logEvent`), contexto em `log-context.ts`; métricas só em `src/modules/observability/metrics/` (`WagerMetrics`); `GET /metrics` aberto; reconciliação em `POST /wallets/:id/reconciliation` (operator)
+- **Como rodar:** testes → `docker compose -f docker-compose.test.yml up -d --wait` + `bun run migration:up` + `bun run test:schema`; dev → `docker compose up -d --wait --scale app=3` (nesta máquina `env APP_PORTS=3100-3102 …`, porta 3000 ocupada)
 - **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret` (`infra/keycloak/realm.json`)
-- **Próximo passo:** aprovação do plano do G6 (D1–D14) e do texto do `handoff.md`; depois implementar passo 0
+- **Próximo passo:** revisão/merge do G6; depois handoff do G7 (README do projeto, ARCHITECTURE final, teste de carga com relatório, F3 do plano de correção)
 - **Pendências do plano de correção:** F3.6 (README do projeto) no G7
 - **Bloqueios:** nenhum. O Bun não está na VM do dispositivo e o proxy dela bloqueia o GitHub: os testes rodam na nuvem e o push sai de lá
 
@@ -148,3 +149,9 @@
 - Evidência: `test/unit/reconcile-wallet.test.ts` 11 pass; `test/integration/reconciliation.test.ts` 5 pass (20 operações, wallet vazia, divergência forjada no saldo + restauração, cadeia quebrada em transação com rollback, 404/400/403/401); `bun run test:unit` 416 pass; typecheck e check:domain-purity OK.
 - Commit: `feat(g6): reconciliação de wallet`
 - Pendências: passo 5 (C1 com delta e evidência do zero).
+
+### 2026-11-28 16:00 BRT · Claude · G6 passo 5 (G6.4) — gate G6 concluído
+- Feito: C1 confere delta `idempotent_replays_total{source="http"}` = 49 e `wager_transactions_total` = 1; divergência forjada no `reconciliation.test.ts`; `boot-flags` (G4) atualizado para o `metrics-sampler`. Evidência em `docs/reviews/2026-11-28-evidencia-g6.md` (com amostra real de `/metrics`, reconciliação e `wager.decided`); critério de saída do plano marcado.
+- Evidência: do zero (down -v/up): migration:up 0001+0002; test:schema ALL PASSED; test:unit 416 pass; test:integration 142 pass; test:concurrency 9 pass; typecheck, typecheck:tests e check:domain-purity OK. Primeira rodada do zero teve 2 falhas no `boot-flags` (lista de workers); corrigido e rodado do zero de novo.
+- Commit: `test(g6): delta de replays no C1`, `test(g6): boot-flags com o sampler de gauges`, `docs(g6): evidência do gate`
+- Pendências: revisão do arquiteto e merge na `main` por PR com merge commit.
