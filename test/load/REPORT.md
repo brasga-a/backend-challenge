@@ -2,7 +2,24 @@
 
 > Rodada oficial de 2026-11-28 às 16:25 BRT, no commit `53d712c` (branch `g7-delivery`). Comando: `bun run test:load --scenario all`, com o compose de testes recriado do zero (`down -v` → `up -d --wait` → `migration:up`). JSON bruto da rodada em `test/load/results/` (fora do git). Plano e método: [`docs/plans/2026-11-28-plano-g7.md`](../../docs/plans/2026-11-28-plano-g7.md), D1–D16.
 
-## Resumo
+## Rodada final (G9)
+
+> 2026-11-28 (≈ 22:00 BRT), depois da ADR-012 completa (G8: sem espera com lote cheio e índice parcial `ix_outbox_pending`; G9: 3 laços concorrentes do publisher por instância). Mesmo ambiente e metodologia descritos abaixo; comando `bun run test:load --scenario all`. Evidência: [`docs/reviews/2026-11-28-evidencia-g9.md`](../../docs/reviews/2026-11-28-evidencia-g9.md).
+
+| | A. 3 instâncias, 100 wallets | B. hot wallet | C. 1 instância |
+|---|---|---|---|
+| throughput | 342,6 ops/s | 134,1 ops/s | 239,8 ops/s |
+| latência p99 | 252 ms | 328 ms | 299 ms |
+| 5xx + rede · lock timeouts | 0 % · 0 | 0 % · 0 | 0 % · 0 |
+| **outbox lag máx.** (G8 · G7) | **1,6 s** (35 s · 351 s) | 0,2 s | **0,2 s** (29 s · 783 s) |
+| backlog no fim da carga | 4 | 0 | 0 |
+| validação | ledger ok, 100/100, 0 × 409 | ledger ok, 1/1, 0 × 409 | ledger ok, 100/100, 0 × 409 |
+
+O lag máximo ficou abaixo dos 5 s do gatilho da ADR-005/ADR-012 nos três cenários: o gargalo da outbox descrito abaixo foi resolvido. O cenário C caiu de 278 para 240 ops/s, porque com 1 instância os 3 laços do publisher disputam a mesma CPU com o HTTP; o trade-off é publicar em tempo real em vez de acumular backlog. A ADR-012 e a ADR-013 estão *Accepted*.
+
+O restante deste relatório é a **rodada do G7**, mantida como histórico: foi ela que encontrou o gargalo.
+
+## Resumo (rodada do G7)
 
 - **Correção sob carga:** nos três cenários, 0 respostas 409, 0 lock timeouts e 0 erros 5xx. Depois de cada cenário, ledger e reconciliação bateram em **todas** as wallets (100/100, 1/1, 100/100). A única falha foi 1 erro de rede em 21 321 pedidos.
 - **Throughput HTTP:** 355 ops/s com 3 instâncias e 100 wallets, 258 ops/s com 1 instância e 124 ops/s numa wallet só (hot wallet). A latência no cliente ficou com p99 entre 197 e 423 ms.
