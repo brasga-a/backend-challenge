@@ -206,6 +206,16 @@ ALTER TABLE wallets
 
 `down`: remove trigger, função, constraint, coluna e índice. Casos novos em `test/schema/schema-check.sql`: 2º WIN/LOSS `PROCESSED` da mesma BET falha; WIN `PROCESSED` com referência sem `reference_transaction_id` falha; dono `internal`, troca de dono e dono anulado falham.
 
+## Migration 0004 (G8, com `up` e `down`)
+
+ADR-012 passo 2 (ADR-005 R7). Arquivos `migrations/sql/0004_outbox_pending_index.{up,down}.sql`.
+
+```sql
+CREATE INDEX ix_outbox_pending ON outbox_messages (occurred_at) WHERE published_at IS NULL;
+```
+
+`down`: `DROP INDEX`. O claim do publisher (`where published_at is null and next_attempt_at <= now() order by occurred_at limit 10`) passa a ler as pendentes já na ordem, sem ordenar o backlog em disco. Caso novo em `test/schema/schema-check.sql`: o índice existe com o predicado parcial.
+
 ## Testes obrigatórios do schema (integração)
 
 - `UPDATE`/`DELETE` em ledger falham;
@@ -216,4 +226,5 @@ ALTER TABLE wallets
 - reversão `PROCESSED` sem `reference_transaction_id` falha (0002);
 - 2º resultado (WIN/LOSS) `PROCESSED` da mesma BET falha; dono da wallet não muda depois de definido (0003);
 - `UPDATE` em transação terminal falha;
+- índice parcial `ix_outbox_pending` existe (0004);
 - `migration:down` até zero e `up` de novo funcionam.

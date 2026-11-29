@@ -108,6 +108,14 @@ UPDATE wallets SET owner_provider_id = 'provider-a' WHERE id='00000000-0000-0000
 SELECT pg_temp.expect_fail($$UPDATE wallets SET owner_provider_id = 'provider-b' WHERE id='00000000-0000-0000-0000-00000000000a'$$, '23514');
 SELECT pg_temp.expect_fail($$UPDATE wallets SET owner_provider_id = NULL WHERE id='00000000-0000-0000-0000-00000000000a'$$, '23514');
 
+-- 0004: índice parcial das pendentes da outbox (ADR-012)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'ix_outbox_pending'
+                  AND indexdef LIKE '%(occurred_at) WHERE (published_at IS NULL)%') THEN
+    RAISE EXCEPTION 'ix_outbox_pending ausente ou diferente';
+  END IF;
+END $$;
+
 -- inbox duplicada
 INSERT INTO inbox_messages (consumer_name, message_id, payload_hash) VALUES ('c','m1',repeat('a',64));
 SELECT pg_temp.expect_fail($$INSERT INTO inbox_messages (consumer_name, message_id, payload_hash) VALUES ('c','m1',repeat('a',64))$$, '23505');

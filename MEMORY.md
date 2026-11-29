@@ -15,7 +15,7 @@
 - **Imagens/libs:** sem mudança desde o G7 (postgres 16.16, localstack 4.14.0, keycloak 26.6.2, bun 1.4.5, MikroORM 6.6.20, pg 8.20)
 - **Como rodar:** testes → compose de testes `up -d --wait` + `bun run migration:up` + `bun run test`; dev → `docker compose up -d --wait --scale app=3` + `bun run smoke`
 - **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret`
-- **Próximo passo:** revisão do G8 pelo arquiteto; ok para atualizar o `handoff.md` (texto no §5 do plano); decisão sobre ADR-012/013 (D-06, seguem *Proposed*)
+- **Próximo passo:** revisão do G8 pelo arquiteto; ok para atualizar o `handoff.md` (texto no §5 do plano); ADR-012/013 aceitas (passos 1 e 2 da ADR-012 feitos; passo 3 pela Revisit condition)
 - **Bloqueios:** nenhum
 
 ## Aprendizados e armadilhas
@@ -142,3 +142,9 @@
 - Evidência: `bun run test` 634 pass/0 fail; `test:load --scenario all` 3 cenários válidos (A 320, B 128,5, C 269,9 ops/s); outbox de C não drenou em 900 s (ADR-012). `docs/reviews/2026-11-28-evidencia-g8.md` §4–5.
 - Commit: `feat(g8): BET com resultado não volta …` · `docs(g8): evidência da regra de reversão e da carga`
 - Pendências: as mesmas da entrada anterior.
+
+### 2026-11-28 22:20 BRT · Claude · G8 (handoff, PR #8, ADR-012/013)
+- Feito: `handoff.md` do G8 com o "aprovo" de 21:37 BRT; push e PR #8 (card às 21:40). ADR-012/013 aceitas ("aprovo" de 21:40): ADR-012 passo 1 (`PollingLoop` com `'more'`, sem espera depois de lote cheio e todo publicado) e passo 2 (migration 0004, `ix_outbox_pending`); ADR-013 só status.
+- Evidência: `bun run test` 637 pass/0 fail; test:schema ALL PASSED; EXPLAIN com Index Scan (0,09 ms); `test:load --scenario all` válido, drenagem 1 235–2 530 ev/s (era ≈ 40/instância), lag máx. 29–35 s. Evidência §6.
+- Commit: `feat(g8): ADR-012 passos 1 e 2 …`
+- Pendências: revisão/merge do PR #8; passo 3 da ADR-012 se o arquiteto quiser lag < 5 s sob carga.

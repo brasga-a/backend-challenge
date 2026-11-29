@@ -118,7 +118,7 @@ O enunciado deixa alguns pontos em aberto; estas foram as escolhas (detalhe e ju
 | Onde | O quê |
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | decisões, trade-offs, limitações conhecidas |
-| [`docs/adrs/`](docs/adrs/README.md) | 14 ADRs, 12 Accepted e 2 Proposed (fonte da verdade das decisões; o enunciado valida as ADRs) |
+| [`docs/adrs/`](docs/adrs/README.md) | 14 ADRs, todas Accepted (fonte da verdade das decisões; o enunciado valida as ADRs) |
 | [`docs/spec/`](docs/spec/) | domínio, banco, HTTP, mensageria, auth |
 | [`docs/design/`](docs/design/) | use cases, mensageria, observabilidade, testes |
 | [`docs/invariantes/`](docs/invariantes/README.md) | invariantes com a prova de cada uma |

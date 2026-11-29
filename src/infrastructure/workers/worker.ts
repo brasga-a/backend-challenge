@@ -8,14 +8,17 @@ export interface BackgroundWorker {
   stop(): Promise<void>;
 }
 
-/** Laço com intervalo variável e parada cooperativa: `tick` devolve se achou trabalho. */
+/**
+ * Laço com intervalo variável e parada cooperativa: `tick` devolve se achou trabalho. `'more'` = achou um lote
+ * cheio e provavelmente há mais: o próximo ciclo começa já, sem o `busyDelayMs` (ADR-012 passo 1).
+ */
 export class PollingLoop {
   private running = false;
   private loop: Promise<void> | undefined;
   private wake: (() => void) | undefined;
 
   constructor(
-    private readonly tick: () => Promise<boolean>,
+    private readonly tick: () => Promise<boolean | 'more'>,
     private readonly busyDelayMs: number,
     private readonly idleDelayMs: number,
     private readonly onError: (error: unknown) => void,
@@ -37,7 +40,7 @@ export class PollingLoop {
 
   private async run(): Promise<void> {
     while (this.running) {
-      let found = false;
+      let found: boolean | 'more' = false;
       try {
         found = await runWithLogContext({ worker: this.name, correlationId: Bun.randomUUIDv7() }, () => this.tick());
       } catch (error) {
@@ -45,7 +48,8 @@ export class PollingLoop {
       }
       if (!this.running) break;
       await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, found ? this.busyDelayMs : this.idleDelayMs);
+        const delay = found === 'more' ? 0 : found ? this.busyDelayMs : this.idleDelayMs;
+        const timer = setTimeout(resolve, delay);
         this.wake = () => {
           clearTimeout(timer);
           resolve();

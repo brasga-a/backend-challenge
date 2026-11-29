@@ -1,7 +1,7 @@
 # ADR-012: Vazão do OutboxPublisher
 
 ## Status
-Proposed — achado do teste de carga do G7 (`test/load/REPORT.md`); aguarda decisão do arquiteto. **Nada implementado.**
+Accepted — aceita pelo arquiteto em 2026-11-28 21:40 BRT ("aprovo"). Passos 1 e 2 implementados no G8; o passo 3 fica para a *Revisit condition* (lag p95 > 5 s depois de 1 e 2).
 
 ## Context
 FACT README §11: um worker publica os eventos pendentes, com publishers concorrentes, sem perder nem duplicar indefinidamente. ADR-005, *Revisit conditions*: `outbox_lag_seconds` p95 > 5 s no teste de carga.
@@ -16,10 +16,10 @@ FACT `src/modules/messaging/infrastructure/outbox.publisher.ts`: `PollingLoop` c
 
 FACT `EXPLAIN` com 16 442 pendentes: o claim lê todas as pendentes pelo `ix_outbox_due (next_attempt_at, occurred_at)` e ordena em disco (`external merge`, 13 MB), 29 ms por lote de 10. O custo cresce com o backlog.
 
-## Decision (proposta)
+## Decision
 Em ordem de custo e risco, cada passo medido de novo com `bun run test:load`:
-1. **Sem espera com lote cheio:** `busyDelayMs = 0` quando o lote veio com 10 linhas; espera só quando veio incompleto. Não muda nenhuma garantia: cada lote continua numa transação curta com `SKIP LOCKED`.
-2. **Índice parcial** `CREATE INDEX ix_outbox_pending ON outbox_messages (occurred_at) WHERE published_at IS NULL` (migration 0003 com `down()`; ADR-005 R7), para o `ORDER BY occurred_at LIMIT 10` ler 10 linhas em vez do backlog inteiro.
+1. **Sem espera com lote cheio:** `busyDelayMs = 0` quando o lote veio com 10 linhas **e todas foram publicadas**; espera de 200 ms quando veio incompleto ou com falha (com o SQS fora, não varre o backlog marcando tentativas). `PollingLoop` aceita `'more'` do `tick`. Não muda nenhuma garantia: cada lote continua numa transação curta com `SKIP LOCKED`.
+2. **Índice parcial** `CREATE INDEX ix_outbox_pending ON outbox_messages (occurred_at) WHERE published_at IS NULL` (migration **0004** com `down()`, porque a 0003 já é do G8; ADR-005 R7), para o `ORDER BY occurred_at LIMIT 10` ler 10 linhas em vez do backlog inteiro.
 3. **Mais vazão por instância:** 2 a 4 lotes concorrentes por instância (o `SKIP LOCKED` já garante que não pegam as mesmas linhas), com o pool do publisher ajustado e a conta `instâncias × pool < max_connections` refeita.
 
 ## Alternatives considered

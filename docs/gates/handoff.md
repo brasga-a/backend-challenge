@@ -25,7 +25,7 @@
 
 ## G8 — Endurecimento (autorizado)
 
-Implementar [`docs/plans/2026-11-28-plano-g8.md`](../plans/2026-11-28-plano-g8.md) F1–F13 com D1–D14 na recomendação (D11: dono da wallet = primeiro provider que operar). Regras de negócio decididas pelo arquiteto em 2026-11-28 23:24 BRT ("concordo"): rejeitar qualquer liquidação depois da primeira na mesma BET (ADR-014; ADR-007 R1) e responder como inexistente a provider que opera wallet de outro (ADR-006). Fora: ADR-012/013 (D-06, decisão pendente do arquiteto).
+Implementar [`docs/plans/2026-11-28-plano-g8.md`](../plans/2026-11-28-plano-g8.md) F1–F13 com D1–D14 na recomendação (D11: dono da wallet = primeiro provider que operar). Regras de negócio decididas pelo arquiteto em 2026-11-28 23:24 BRT ("concordo"): rejeitar qualquer liquidação depois da primeira na mesma BET (ADR-014; ADR-007 R1) e responder como inexistente a provider que opera wallet de outro (ADR-006). ADR-012/013 aceitas pelo arquiteto em 2026-11-28 21:40 BRT ("aprovo", D-06): ADR-012 passos 1 e 2 (publisher sem espera com lote cheio; índice parcial `ix_outbox_pending`, migration 0004) entram no G8; o passo 3 só pela *Revisit condition*. ADR-013 sem código.
 
 ### Critério de saída
 Compose de testes do zero → `migration:up` → `test:schema` → `bun run test` → `typecheck` → `typecheck:tests` → `check:domain-purity`, todos verdes; cada teste novo falha na `main` e passa no G8; repros da revisão B com o comportamento corrigido; `bun run test:load` com os 3 cenários válidos. Evidência em `docs/reviews/2026-11-28-evidencia-g8.md`.

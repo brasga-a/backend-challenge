@@ -3,7 +3,14 @@ import type { MikroORM } from '@mikro-orm/postgresql';
 import { describeError, logEvent } from '../../../infrastructure/log';
 import { type BackgroundWorker, PollingLoop } from '../../../infrastructure/workers/worker';
 import type { Clock } from '../../../shared/ports';
-import { type BatchSendResult, type BatchSettlement, type EventBatchSender, type OutboxStore, publishOnce } from '../application/outbox-publishing';
+import {
+  type BatchSendResult,
+  type BatchSettlement,
+  type EventBatchSender,
+  OUTBOX_BATCH_SIZE,
+  type OutboxStore,
+  publishOnce,
+} from '../application/outbox-publishing';
 import { OutboxMessage } from '../domain/outbox-message';
 
 interface OutboxDbRow {
@@ -114,7 +121,7 @@ export interface OutboxPublisherOptions {
 
 /**
  * OutboxPublisher (ADR-005; design/02): única peça que publica eventos (INV-M01). Roda em toda instância;
- * 200 ms entre ciclos quando achou trabalho, 1 s quando a outbox está vazia.
+ * sem espera depois de lote cheio (ADR-012), 200 ms depois de lote incompleto, 1 s quando a outbox está vazia.
  */
 export class OutboxPublisher implements BackgroundWorker {
   readonly name = 'outbox-publisher';
@@ -132,8 +139,9 @@ export class OutboxPublisher implements BackgroundWorker {
       return this.queueUrl;
     });
     this.loop = new PollingLoop(
-      async () =>
-        (await publishOnce(this.store, sender, this.clock, {
+      async () => {
+        let failures = 0;
+        const claimed = await publishOnce(this.store, sender, this.clock, {
           afterSend: (messages) => {
             if (this.options.crashAfterPublishBeforeMark) {
               logEvent('warn', 'fault.crash_after_publish_before_mark', { eventIds: messages.map((m) => m.id) });
@@ -144,10 +152,16 @@ export class OutboxPublisher implements BackgroundWorker {
             for (const eventId of eventIds) logEvent('info', 'outbox.published', { eventId });
           },
           failed: (messages) => {
+            failures += messages.length;
             this.options.onPublishFailed?.(messages.length);
             for (const m of messages) logEvent('warn', 'outbox.publish_failed', { eventId: m.id, attempts: m.attempts, error: m.lastError });
           },
-        })) > 0,
+        });
+        // lote cheio e todo publicado: há backlog, o próximo ciclo começa sem espera (ADR-012 passo 1). Com falha
+        // (SQS fora), mantém os 200 ms para não varrer o backlog marcando tentativas
+        if (claimed >= OUTBOX_BATCH_SIZE && failures === 0) return 'more';
+        return claimed > 0;
+      },
       200,
       1_000,
       (error) => logEvent('error', 'outbox.cycle_failed', { error: describeError(error) }),

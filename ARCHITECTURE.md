@@ -98,7 +98,7 @@ Por quê:
 - É a estratégia mais fácil de provar correta e de explicar.
 
 Trade-offs aceitos:
-- **Hot wallet** serializa: throughput por wallet ≈ 1 / tempo segurado. Medido no `test:load` (cenário B): **124 ops/s** numa wallet só, lock hold p99 ≤ 25 ms, espera p99 ≤ 0,5 s, 0 timeouts. Aceitável para wallet de jogador (concorrência real por jogador é baixa); wallet "da casa" fica para a [ADR-013](docs/adrs/ADR-013-hot-wallet.md) (*Proposed*).
+- **Hot wallet** serializa: throughput por wallet ≈ 1 / tempo segurado. Medido no `test:load` (cenário B): **124 ops/s** numa wallet só, lock hold p99 ≤ 25 ms, espera p99 ≤ 0,5 s, 0 timeouts. Aceitável para wallet de jogador (concorrência real por jogador é baixa); wallet "da casa" fica para a [ADR-013](docs/adrs/ADR-013-hot-wallet.md).
 - **Pool:** 10 conexões por instância (`acquireTimeoutMillis` 1500 → 503 `TRANSIENT_UNAVAILABLE`) + 2 do publisher; com 3 instâncias, 36 conexões contra `max_connections` 100.
 - Proteção contra espera infinita: `SET LOCAL lock_timeout = '2s'`, `statement_timeout = '5s'` e `idle_in_transaction_session_timeout = '3s'` (G8). Estouro → erro **transitório** (HTTP 503 / SQS retry), contabilizado em `wallet_lock_timeouts_total`.
 - **Partição de rede (G8):** os timeouts acima são do servidor; o driver tem `query_timeout` de 12 s e `keepAlive`, e a conexão que estoura o `query_timeout` é destruída (não volta ao pool). Numa partição depois do `FOR UPDATE`, o servidor solta o lock em ~3 s e o request termina em 503 em ~12 s (`test/integration/chaos-connection.test.ts`).
@@ -222,7 +222,7 @@ Decisão: [ADR-005](docs/adrs/ADR-005-outbox-skip-locked.md).
 - `OutboxPublisher` (todas as instâncias, pool dedicado): transação curta com timeouts próprios, `LIMIT 10 FOR UPDATE SKIP LOCKED`, **uma** `SendMessageBatch` para `wagering-events.fifo` (`MessageDeduplicationId = eventId`), `published_at` **por entrada confirmada**, `scheduleRetry()` para entradas falhas ou resultado ambíguo.
 - Publishers concorrentes nunca pegam a mesma linha. Crash depois de publicar e antes do commit → republicação com o mesmo `eventId` (at-least-once); consumidores deduplicam por `eventId`.
 - Trade-off: a transação fica aberta durante uma chamada ao SQS (lote de 10, timeout de 5 s). Evolução: lease (`locked_until`) com publicação fora da transação se `outbox_lag_seconds` p95 > 5 s.
-- **Vazão medida** (`test/load/REPORT.md`): ≈ 40 eventos/s por instância (lote de 10 + 200 ms entre ciclos mesmo com lote cheio), contra 670–780 eventos/s gravados sob carga: lag de até 351 s com 3 instâncias, sem perder evento. Correção proposta na [ADR-012](docs/adrs/ADR-012-outbox-throughput.md) (*Proposed*).
+- **Vazão medida:** no G7 (`test/load/REPORT.md`), ≈ 40 eventos/s por instância (lote de 10 + 200 ms entre ciclos mesmo com lote cheio), lag de até 351 s. No G8, com os passos 1 e 2 da [ADR-012](docs/adrs/ADR-012-outbox-throughput.md) (sem espera com lote cheio; índice parcial `ix_outbox_pending`), a drenagem depois da carga subiu para ≈ 1 235 eventos/s com 1 instância e ≈ 2 530 com 3, e o claim lê 10 linhas pelo índice (0,09 ms com 15 707 pendentes). Sob carga contínua o lag máximo ainda fica em 29–35 s: o passo 3 (lotes concorrentes) é a *Revisit condition*.
 
 ---
 
@@ -300,8 +300,8 @@ Detalhes do envelope (G3):
 
 ## 16. Limitações conhecidas
 
-- Hot wallet limitada pela serialização do lock: ≈ 124 ops/s numa wallet no ambiente da carga (ADR-013, *Proposed*).
-- **Outbox com vazão baixa:** ≈ 40 eventos/s por instância; sob carga contínua o lag chega a minutos (351 s com 3 instâncias). Nenhum evento se perde, mas consumidores veem os eventos atrasados (ADR-012, *Proposed*). O claim ordena todas as pendentes (`EXPLAIN` no REPORT): o índice parcial da ADR-005 R7 não foi criado.
+- Hot wallet limitada pela serialização do lock: ≈ 124 ops/s numa wallet no ambiente da carga (ADR-013).
+- **Outbox sob carga contínua:** depois da ADR-012 (passos 1 e 2), o lag máximo medido é de 29–35 s (era 351–783 s); fora de carga o lag é < 1 s. Nenhum evento se perde. Passo 3 da ADR-012 não implementado.
 - Teste de carga só pela entrada HTTP, em laço fechado (cauda subestimada por *coordinated omission*) e com gerador, app e infraestrutura dividindo 4 vCPU; números servem para comparar cenários, não para dimensionar produção.
 - *Suggest* das ADRs que ficaram sem implementar: fast path de replay sem lock (ADR-001 R4 a), pools separados para HTTP/consumer/worker (só o health e o publisher têm pool próprio; o portão por wallet cobre o caso da wallet disputada), limite de tentativas da outbox (ADR-005 R5), versão do algoritmo de `payloadHash` (ADR-004).
 - UUIDs não são normalizados antes do `payloadHash` (ADR-004 R5): `walletId` em maiúsculas é aceito e vira `PLAYER_WALLET_MISMATCH`.
