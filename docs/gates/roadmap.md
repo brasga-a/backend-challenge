@@ -117,3 +117,14 @@ Pré-requisito R14 decidido no F2 (ADR-006: provider só lê as próprias transa
 3. [x] ARCHITECTURE atualizado com mudanças e limitações reais; R17 editorial.
 4. [x] `validation-checklist.md` sem BLOCKER/MAJOR; coluna "Implementado" preenchida.
 5. [x] **Evidência G7:** `docker compose -f docker-compose.test.yml down -v && docker compose -f docker-compose.test.yml up -d --wait && bun run migration:up && bun run test` verde do zero (`bun run test`, não `bun test` puro: plano do G7 D13); `bun run smoke` com 3 réplicas.
+
+## G8 — Endurecimento (revisões A, B e conformidade)
+Plano: [`docs/plans/2026-11-28-plano-g8.md`](../plans/2026-11-28-plano-g8.md) (D1–D14). Decisões de negócio do arquiteto: ADR-014 (um resultado por BET) e ADR-006 § Dono da wallet.
+
+1. [x] F1/F2: erro de conexão é transitório; `INVARIANT` só para classes determinísticas; `idle_in_transaction_session_timeout`, `query_timeout`, `keepAlive`; teto de saldo (`BALANCE_LIMIT_EXCEEDED`).
+2. [x] F3/F4: consumer pausa com o banco fora; ordem do grupo depois de retry; heartbeat de visibilidade.
+3. [x] F5: portão por wallet antes do pool; health com pool próprio.
+4. [x] F6–F9: um resultado por BET; dono da wallet; primeira reversão vence no fluxo principal; 23505 no worker reexecuta (migration 0003).
+5. [x] F10–F12: inbox por provider; `messageId` ASCII visível; logs do knex sem SQL; 503 com mensagem fixa; testes herméticos.
+6. [x] F13: ADR-001/006/007/009/010/011 atualizadas, ADR-014 nova, ARCHITECTURE, spec/02, spec/04, design/01, design/03, guia do README.
+7. [x] **Evidência G8:** do zero, `test:schema` + `bun run test` verdes; repros r1–r4 e r7 da revisão B mostram o comportamento corrigido (`docs/reviews/2026-11-28-evidencia-g8.md`).

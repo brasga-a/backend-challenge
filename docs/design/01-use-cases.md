@@ -21,11 +21,15 @@ execute(cmd: {
 payloadHash  = sha256(canonicalJson(businessFields(request)))
 envelopeHash = sha256(canonicalJson({ idempotencyKey, ...businessFields(request) }))   // só inbox
 
+walletGate.run(walletId, …)                // G8: 1 por wallet por instância pega conexão; os outros esperam ≤ 2 s → LOCK_TIMEOUT
 em.transactional(async em => {             // `em` do callback; nunca o EM injetado (ADR-002)
   SET LOCAL lock_timeout = '2s'; SET LOCAL statement_timeout = '5s';
+  SET LOCAL idle_in_transaction_session_timeout = '3s';              // G8, ADR-001 R1
 
   1. wallet = SELECT ... FROM wallets WHERE id = $walletId FOR UPDATE     // primeira leitura do fork
        ausente → throw WalletNotFound (422; nada persiste, key não é reservada)
+     dono (G8, ADR-006): sem dono → owner_provider_id = providerId (UPDATE … WHERE owner_provider_id IS NULL)
+                         dono ≠ providerId → throw WalletNotFound (mesma resposta de inexistente)
 
   2. if inbox:                                                           // sob o lock (ADR-001)
        INSERT INTO inbox_messages (..., payload_hash = envelopeHash) ON CONFLICT DO NOTHING RETURNING 1
@@ -44,8 +48,11 @@ em.transactional(async em => {             // `em` do callback; nunca o EM injet
 
   4. tx        = WagerTransaction.create(...)                          // PENDING, em memória
      reference = kind tem referência ? repo.findByExternal(providerId, refExtId) : undefined
-     alreadyReversed = reference ? repo.hasProcessedReversal(reference.id) : false
-     outcome   = settleWager({ tx, wallet, reference, referenceAlreadyReversed: alreadyReversed, now, ids, retryPolicy, correlationId, causationId })
+     reference terminal → pendentes mais antigas da mesma referência (FOR UPDATE) são resolvidas antes,
+                          com o mesmo código do worker (G8, ADR-009)
+     alreadyReversed = reference e (reversão ou WIN/LOSS) ? repo.hasProcessedReversal(reference.id) : false
+     alreadySettled  = reference e WIN/LOSS ? repo.hasProcessedSettlement(reference.id) : false   // ADR-014
+     outcome   = settleWager({ tx, wallet, reference, referenceAlreadyReversed, referenceAlreadySettled, now, ids, retryPolicy, correlationId, causationId })
        // cálculo puro do domínio: decide, aplica debit/credit na wallet em memória,
        // marca a tx (PROCESSED/REJECTED/PENDING_REFERENCE) e devolve ledgerEntry? + events[]
 
@@ -72,8 +79,9 @@ Ledger, inbox e outbox via `em.insert` (sem ficar gerenciados); um único flush 
 |---|---|
 | `23505` em `uq_tx_provider_key` / `uq_tx_provider_external` | reexecuta **uma vez**, fora da transação, em `em.fork()` novo → cai no passo 3 (replay ou 409) |
 | `23505` em `uq_tx_single_reversal` | reexecuta **uma vez** em fork novo → sob o lock `alreadyReversed = true` → `REJECTED / ALREADY_REVERSED`; log `warn` + `reversal_unique_violation_total` (ADR-007) |
-| `55P03` (lock), `57014` (statement timeout), conexão, pool | `TransientError` → 503 / retry SQS |
-| `23514`, `P0001`, outro `23505`, `InvariantViolation` | `INTERNAL_INVARIANT_VIOLATION`: grava a tx como `FAILED` numa **transação nova** e responde 500 (ADR-010) |
+| `23505` em `uq_tx_single_settlement` (G8) | reexecuta **uma vez** → `REJECTED / REFERENCE_ALREADY_SETTLED`; log `warn` + `settlement_unique_violation_total` (ADR-014) |
+| `55P03` (lock), classes `08`/`25`/`40`/`53`/`57`/`58`, errno de socket (`ECONNRESET`…), código desconhecido, pool, `Query read timeout` | `TransientError` → 503 / retry SQS (ADR-010 §3, G8) |
+| classes `22`/`23`/`42`/`P0`/`XX` (ex. `23514`, `P0001`, outro `23505`), `InvariantViolation` | `INTERNAL_INVARIANT_VIOLATION`: grava a tx como `FAILED` numa **transação nova** e responde 500 (ADR-010) |
 
 ### Por que o lock vem antes de inbox e idempotência
 
@@ -111,7 +119,7 @@ Uma transação: INSERT wallet (`23505` em `uq_wallet_player_currency` → 409 `
 
 ## ReconcileWalletUseCase
 
-`REPEATABLE READ READ ONLY`: wallet + `COALESCE(SUM(...), 0)::numeric(20,2)` por direção (escala fixa, inclusive wallet vazia — ADR-003 R3), verificação de cadeia (`LAG(balance_after) OVER (ORDER BY wallet_version)`), contagem de entradas. Valores chegam como string → `Money.fromStored`; um agregado fora da faixa de `numeric(20,2)` é reportado como divergência, não como erro de formato. Divergência → log error + métrica + `consistent:false`. Não altera nada.
+`REPEATABLE READ READ ONLY`: wallet + soma líquida do ledger com `round(net, 2)` (escala fixa, inclusive wallet vazia — ADR-003 R3) e flag `in_range` (`abs(net) < 1e18`) em vez de cast para `numeric(20,2)`, para um agregado fora da faixa não estourar com `22003` (plano do G6, D14; conformidade D-07), verificação de cadeia (`LAG(balance_after) OVER (ORDER BY wallet_version)`), contagem de entradas. Valores chegam como string → `Money.fromStored`; um agregado fora da faixa de `numeric(20,2)` é reportado como divergência, não como erro de formato. Divergência → log error + métrica + `consistent:false`. Não altera nada.
 
 ## Consultas
 

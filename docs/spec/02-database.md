@@ -172,7 +172,7 @@ CREATE INDEX ix_outbox_due ON outbox_messages (next_attempt_at, occurred_at)
   WHERE published_at IS NULL;
 ```
 
-## Migration 0002 (G3, a criar com `up` e `down`)
+## Migration 0002 (criada no G3, com `up` e `down`)
 
 Decidida no plano de correção (D4, D5). Arquivos `migrations/sql/0002_*.{up,down}.sql`, executados por `Migration0002` como a 0001.
 
@@ -187,6 +187,25 @@ ALTER TABLE wager_transactions
 
 `down`: remove as duas constraints e a coluna. Casos novos em `test/schema/schema-check.sql`: reversão `PROCESSED` sem `reference_transaction_id` falha; `result_balance_amount` sem moeda falha.
 
+## Migration 0003 (G8, com `up` e `down`)
+
+Plano do G8 (D10, D11); ADR-014 e ADR-006 § Dono da wallet. Arquivos `migrations/sql/0003_single_settlement_and_wallet_owner.{up,down}.sql`.
+
+```sql
+CREATE UNIQUE INDEX uq_tx_single_settlement ON wager_transactions (reference_transaction_id)
+  WHERE status = 'PROCESSED' AND kind IN ('WIN','LOSS');                -- ADR-014: um resultado por BET
+ALTER TABLE wager_transactions ADD CONSTRAINT ck_tx_settlement_resolved CHECK (
+  status <> 'PROCESSED' OR kind NOT IN ('WIN','LOSS')
+  OR reference_external_transaction_id IS NULL OR reference_transaction_id IS NOT NULL);
+ALTER TABLE wallets
+  ADD COLUMN owner_provider_id text,                                    -- dono = 1º provider que operou
+  ADD CONSTRAINT ck_wallet_owner CHECK (
+    owner_provider_id IS NULL OR (owner_provider_id <> '' AND owner_provider_id <> 'internal'));
+-- backfill: provider da 1ª operação não interna; trigger trg_wallet_owner_immutable (dono definido não muda)
+```
+
+`down`: remove trigger, função, constraint, coluna e índice. Casos novos em `test/schema/schema-check.sql`: 2º WIN/LOSS `PROCESSED` da mesma BET falha; WIN `PROCESSED` com referência sem `reference_transaction_id` falha; dono `internal`, troca de dono e dono anulado falham.
+
 ## Testes obrigatórios do schema (integração)
 
 - `UPDATE`/`DELETE` em ledger falham;
@@ -195,5 +214,6 @@ ALTER TABLE wager_transactions
 - lançamento com aritmética errada falha;
 - 2ª reversão `PROCESSED` da mesma referência falha (REFUND + ROLLBACK inclusive);
 - reversão `PROCESSED` sem `reference_transaction_id` falha (0002);
+- 2º resultado (WIN/LOSS) `PROCESSED` da mesma BET falha; dono da wallet não muda depois de definido (0003);
 - `UPDATE` em transação terminal falha;
 - `migration:down` até zero e `up` de novo funcionam.

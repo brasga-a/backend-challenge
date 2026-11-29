@@ -36,7 +36,7 @@
 |---|---|---|
 | Runtime | Bun 1.x | obrigatório |
 | Framework | NestJS | obrigatório; DI facilita portas/adaptadores |
-| ORM | **MikroORM** 6 | Unit of Work + Identity Map explícitos, `em.transactional()` com `em.fork()` por operação. Preferência do avaliador. O lock da wallet é `SELECT … FOR UPDATE` explícito (ADR-002), não `LockMode`, para o SQL ficar visível e o `lock_timeout` valer |
+| ORM | **MikroORM** 6 | Unit of Work + Identity Map explícitos, `em.transactional()` com `em.fork()` por operação. Preferência do avaliador. O lock da wallet é `em.findOne(…, { lockMode: LockMode.PESSIMISTIC_WRITE })` no `em` da transação (ADR-001, ADR-002), que gera `SELECT … FOR UPDATE`; o `SET LOCAL lock_timeout` vale porque roda no mesmo `em` (conformidade D-05) |
 | Banco | PostgreSQL 16 | `numeric` exato, `FOR UPDATE`, `SKIP LOCKED`, constraints/triggers |
 | Mensageria | SQS via **LocalStack** | obrigatório; FIFO + DLQ com redrive |
 | IdP | **Keycloak** (Docker Compose, realm importado) | IdP externo, sobe com `docker compose up`, OAuth2 client credentials para máquinas |
@@ -100,7 +100,9 @@ Por quê:
 Trade-offs aceitos:
 - **Hot wallet** serializa: throughput por wallet ≈ 1 / tempo segurado. Medido no `test:load` (cenário B): **124 ops/s** numa wallet só, lock hold p99 ≤ 25 ms, espera p99 ≤ 0,5 s, 0 timeouts. Aceitável para wallet de jogador (concorrência real por jogador é baixa); wallet "da casa" fica para a [ADR-013](docs/adrs/ADR-013-hot-wallet.md) (*Proposed*).
 - **Pool:** 10 conexões por instância (`acquireTimeoutMillis` 1500 → 503 `TRANSIENT_UNAVAILABLE`) + 2 do publisher; com 3 instâncias, 36 conexões contra `max_connections` 100.
-- Proteção contra espera infinita: `SET LOCAL lock_timeout = '2s'` e `statement_timeout = '5s'`. Estouro → erro **transitório** (HTTP 503 / SQS retry), contabilizado em `wallet_lock_timeouts_total`.
+- Proteção contra espera infinita: `SET LOCAL lock_timeout = '2s'`, `statement_timeout = '5s'` e `idle_in_transaction_session_timeout = '3s'` (G8). Estouro → erro **transitório** (HTTP 503 / SQS retry), contabilizado em `wallet_lock_timeouts_total`.
+- **Partição de rede (G8):** os timeouts acima são do servidor; o driver tem `query_timeout` de 12 s e `keepAlive`, e a conexão que estoura o `query_timeout` é destruída (não volta ao pool). Numa partição depois do `FOR UPDATE`, o servidor solta o lock em ~3 s e o request termina em 503 em ~12 s (`test/integration/chaos-connection.test.ts`).
+- **Portão por wallet (G8):** antes de pegar conexão do pool, a transação financeira passa por um portão em memória por `walletId` (1 por instância). Os demais esperam fora do pool por até 2 s e recebem `LOCK_TIMEOUT`. Não é garantia de correção (essa é o `FOR UPDATE`); só impede que uma wallet disputada esgote o pool e derrube as outras. O `/health/ready` tem pool próprio de 2 conexões (`chaos-pool.test.ts`).
 
 Defesa em profundidade no schema (o lock é a estratégia, o schema é a rede de segurança):
 - `CHECK (balance_amount >= 0)` na wallet;
@@ -168,7 +170,11 @@ Interpretações:
 4. ROLLBACK que deixaria saldo negativo → `REVERSAL_INSUFFICIENT_FUNDS` (distinto de `INSUFFICIENT_FUNDS`).
 5. Wallet inexistente → 422 `WALLET_NOT_FOUND` **sem persistir** (não há wallet para associar) e **sem reservar a key**: se a wallet for criada depois, o mesmo pedido é aplicado. No SQS: ack + log `warn` + métrica `wallet_not_found_total` (ADR-004).
 6. WIN/LOSS **com** `referenceExternalTransactionId` cuja BET ainda não chegou → `PENDING_REFERENCE` (mesma regra das reversões). Sem referência informada, WIN/LOSS são processados direto.
-7. Uma BET já liquidada por WIN continua aceitando REFUND/ROLLBACK (BET → WIN → REFUND devolve a aposta e mantém o prêmio). O README §7 não proíbe; **não** adotamos `REFERENCE_ALREADY_SETTLED` (ADR-007). Registrado como limitação.
+7. Uma BET já liquidada por WIN continua aceitando REFUND/ROLLBACK (BET → WIN → REFUND devolve a aposta e mantém o prêmio). O README §7 não proíbe; reversões não olham o resultado (ADR-007). Registrado como limitação.
+8. **Um resultado por BET** (ADR-014, decisão do arquiteto no G8): o segundo WIN/LOSS que referencia a mesma BET → `REFERENCE_ALREADY_SETTLED`; WIN/LOSS de uma BET já revertida → `ALREADY_REVERSED`. Índice único parcial `uq_tx_single_settlement` (migration 0003). WIN sem referência não entra na regra.
+9. **Dono da wallet** (ADR-006, decisão do arquiteto no G8): o primeiro provider que operar a wallet vira o dono (`wallets.owner_provider_id`, imutável); outro provider recebe `WALLET_NOT_FOUND`, igual a uma wallet inexistente.
+10. `WALLET_NOT_FOUND` (wallet inexistente ou de outro provider) **não publica** `WagerTransactionRejected`: não há transação gravada para rejeitar nem wallet para o agregado do evento (ADR-004 Decision 7; conformidade D-03).
+11. **A primeira referência recebida vence nos dois caminhos** (ADR-009, G8): uma operação nova sobre uma referência já resolvida decide antes as pendentes mais antigas da mesma referência.
 
 ### 8.1 Taxonomia de `failureCode`
 
@@ -181,7 +187,8 @@ Fonte da verdade: [ADR-010](docs/adrs/ADR-010-error-contract.md). Resumo:
 | `INSUFFICIENT_FUNDS` | negócio | desistir |
 | `REVERSAL_INSUFFICIENT_FUNDS` | negócio | escalar para operação |
 | `CURRENCY_MISMATCH`, `PLAYER_WALLET_MISMATCH`, `WALLET_NOT_FOUND` | negócio | corrigir payload |
-| `REFERENCE_NOT_FOUND` (após TTL), `REFERENCE_MISMATCH`, `REFERENCE_KIND_NOT_ALLOWED`, `REFERENCE_NOT_PROCESSED`, `AMOUNT_MISMATCH`, `ALREADY_REVERSED` | negócio (referência) | desistir ou corrigir |
+| `REFERENCE_NOT_FOUND` (após TTL), `REFERENCE_MISMATCH`, `REFERENCE_KIND_NOT_ALLOWED`, `REFERENCE_NOT_PROCESSED`, `AMOUNT_MISMATCH`, `ALREADY_REVERSED`, `REFERENCE_ALREADY_SETTLED` | negócio (referência) | desistir ou corrigir |
+| `BALANCE_LIMIT_EXCEEDED` | limite do sistema (teto de `numeric(20,2)`) | escalar para operação |
 | `TRANSIENT_UNAVAILABLE`, `LOCK_TIMEOUT` | infra transitória | reenviar com backoff |
 | `INTERNAL_INVARIANT_VIOLATION` | infra permanente (`FAILED`) | escalar |
 
@@ -202,10 +209,11 @@ Decisão: [ADR-009](docs/adrs/ADR-009-pending-reference-retry.md).
 
 ### Consumer (`wager-transactions.fifo`)
 Decisão: [ADR-011](docs/adrs/ADR-011-sqs-consumer.md).
-- Long polling, `VisibilityTimeout = 30s`, `MessageGroupId = walletId` (ordenação é **otimização**), `MessageDeduplicationId = messageId`.
+- Long polling, `VisibilityTimeout = 30s`, `MessageGroupId = walletId` (ordenação é **otimização**), `MessageDeduplicationId = messageId`. Inbox com `consumerName` por provider (`wager-transactions-consumer:<providerId>`, G8): dois providers podem repetir o mesmo `messageId`.
 - Usa **o mesmo use case** do HTTP; inbox na mesma transação SQL, **sob o lock da wallet**, com hash de envelope (ADR-004). `ack` (`DeleteMessage`) **somente após o commit**.
 - Negócio (incl. `WALLET_NOT_FOUND`) → ack · transitório → `ChangeMessageVisibility` com backoff · permanente (JSON/schema inválido, `OPENING`, conflito de idempotência, `FAILED`) → `SendMessage` à DLQ e `DeleteMessage` só após o envio confirmado.
 - Redrive `maxReceiveCount = 5` → DLQ como rede de segurança.
+- **G8:** com o banco fora, o consumer para de receber até um `select 1` passar (não gasta as 5 tentativas); depois de um retry no grupo, as seguintes do lote voltam junto (ordem FIFO); heartbeat estende a visibilidade das mensagens do lote que ainda não terminaram (`chaos-consumer.test.ts`, `consumer-heartbeat.test.ts`).
 - `SIGTERM`: para o polling, aguarda até 20 s; o que não terminar recebe `ChangeMessageVisibility(0)`.
 
 ### Transactional Outbox
@@ -295,11 +303,14 @@ Detalhes do envelope (G3):
 - Hot wallet limitada pela serialização do lock: ≈ 124 ops/s numa wallet no ambiente da carga (ADR-013, *Proposed*).
 - **Outbox com vazão baixa:** ≈ 40 eventos/s por instância; sob carga contínua o lag chega a minutos (351 s com 3 instâncias). Nenhum evento se perde, mas consumidores veem os eventos atrasados (ADR-012, *Proposed*). O claim ordena todas as pendentes (`EXPLAIN` no REPORT): o índice parcial da ADR-005 R7 não foi criado.
 - Teste de carga só pela entrada HTTP, em laço fechado (cauda subestimada por *coordinated omission*) e com gerador, app e infraestrutura dividindo 4 vCPU; números servem para comparar cenários, não para dimensionar produção.
-- *Suggest* das ADRs que ficaram sem implementar: fast path de replay sem lock (ADR-001 R4), pools separados por função, limite de tentativas da outbox (ADR-005 R5), versão do algoritmo de `payloadHash` (ADR-004).
+- *Suggest* das ADRs que ficaram sem implementar: fast path de replay sem lock (ADR-001 R4 a), pools separados para HTTP/consumer/worker (só o health e o publisher têm pool próprio; o portão por wallet cobre o caso da wallet disputada), limite de tentativas da outbox (ADR-005 R5), versão do algoritmo de `payloadHash` (ADR-004).
 - UUIDs não são normalizados antes do `payloadHash` (ADR-004 R5): `walletId` em maiúsculas é aceito e vira `PLAYER_WALLET_MISMATCH`.
 - Outbox at-least-once: consumidores precisam deduplicar por `eventId`.
 - Reversão parcial fora de escopo.
 - REFUND/ROLLBACK de BET já liquidada por WIN é aceito (interpretação 7, ADR-007).
+- Dono da wallet = primeiro provider que operar (interpretação 9): um player que joga em dois providers precisa de uma wallet por provider, e como a wallet é única por `playerId + currency`, o segundo provider não consegue operar esse player nessa moeda.
+- `/metrics` é público na mesma porta da API (revisão A B4): não expõe dinheiro, ids nem `providerId` (labels são `kind`, `status`, `source`, `reason`), mas mostra volume e taxa de rejeição; em produção ficaria numa porta interna.
+- O portão por wallet é por instância: com N instâncias, uma wallet disputada ainda ocupa até N conexões (uma por instância) esperando o `FOR UPDATE`.
 - Ledger de partida simples (não double-entry).
 - Referência que chega após o TTL não é reconciliada automaticamente.
 - Keycloak em `start-dev` (sem TLS) — apenas ambiente local.

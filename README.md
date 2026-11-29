@@ -104,10 +104,10 @@ Resultado da rodada oficial (4 vCPU compartilhadas por app, banco e gerador): **
 O enunciado deixa alguns pontos em aberto; estas foram as escolhas (detalhe e justificativa no [`ARCHITECTURE.md`](ARCHITECTURE.md) §8 e nas ADRs):
 
 1. **Uma reversão por referência, de qualquer tipo** ([ADR-007](docs/adrs/ADR-007-single-reversal-per-reference.md)): BET já revertida por REFUND não aceita ROLLBACK (e vice-versa) → `ALREADY_REVERSED`, garantido por índice único parcial no schema.
-2. **REFUND/ROLLBACK de BET já liquidada por WIN é aceito**; não existe `REFERENCE_ALREADY_SETTLED` (limitação registrada).
+2. **REFUND/ROLLBACK de BET já liquidada por WIN é aceito** (limitação registrada); o inverso não: **um resultado por BET** ([ADR-014](docs/adrs/ADR-014-single-settlement-per-bet.md)), então o 2º WIN/LOSS da mesma BET → `REFERENCE_ALREADY_SETTLED` e WIN/LOSS de BET já revertida → `ALREADY_REVERSED`.
 3. **Escala estrita de 2 casas, sem normalizar** ([ADR-003](docs/adrs/ADR-003-money-bigint-strict-scale.md)): `"25"` e `"25.5"` são recusados (400), para o mesmo valor ter uma única representação no `payloadHash`.
 4. **Mesmo `externalTransactionId` com outra `Idempotency-Key` → 409 `IDEMPOTENCY_CONFLICT`** ([ADR-004](docs/adrs/ADR-004-idempotency-two-layers.md)); replay devolve o estado persistido, inclusive o saldo observado na decisão.
-5. **Wallet inexistente → 422 `WALLET_NOT_FOUND` sem reservar a key**; pela fila: ack + log `warn` + `wallet_not_found_total` ([ADR-011](docs/adrs/ADR-011-sqs-consumer.md)).
+5. **Wallet inexistente → 422 `WALLET_NOT_FOUND` sem reservar a key** e sem evento (não há transação para rejeitar); pela fila: ack + log `warn` + `wallet_not_found_total` ([ADR-011](docs/adrs/ADR-011-sqs-consumer.md)). **A wallet tem dono:** o primeiro provider que operar; outro provider recebe a mesma resposta de wallet inexistente ([ADR-006](docs/adrs/ADR-006-keycloak-client-credentials.md)).
 6. **WIN/LOSS com referência ainda ausente → `PENDING_REFERENCE`**, como as reversões; o worker reprocessa com backoff exponencial (1 s → 5 min, 12 tentativas ou 1 h) e esgota em `REJECTED` `REFERENCE_NOT_FOUND` ([ADR-009](docs/adrs/ADR-009-pending-reference-retry.md)).
 7. **ROLLBACK que deixaria saldo negativo → `REVERSAL_INSUFFICIENT_FUNDS`**, distinto de `INSUFFICIENT_FUNDS`.
 8. **Reconciliação com divergência responde 200 com `consistent:false`** (é resultado, não erro); `difference = storedBalance − calculatedBalance` e `consistent` também exige a cadeia do ledger íntegra.
@@ -118,7 +118,7 @@ O enunciado deixa alguns pontos em aberto; estas foram as escolhas (detalhe e ju
 | Onde | O quê |
 |---|---|
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | decisões, trade-offs, limitações conhecidas |
-| [`docs/adrs/`](docs/adrs/README.md) | 11 ADRs (fonte da verdade das decisões; o enunciado valida as ADRs) |
+| [`docs/adrs/`](docs/adrs/README.md) | 14 ADRs, 12 Accepted e 2 Proposed (fonte da verdade das decisões; o enunciado valida as ADRs) |
 | [`docs/spec/`](docs/spec/) | domínio, banco, HTTP, mensageria, auth |
 | [`docs/design/`](docs/design/) | use cases, mensageria, observabilidade, testes |
 | [`docs/invariantes/`](docs/invariantes/README.md) | invariantes com a prova de cada uma |

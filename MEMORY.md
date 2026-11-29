@@ -7,16 +7,15 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 17:20 BRT · por: Claude
-- **Branch:** `g7-delivery` (de `origin/g6-observability` em `b2e3472`), pushed; PR do G7 com base `g6-observability` (troca para `main` depois do merge do #6). Quando o PR #6 entrar, atualizar com `git merge origin/main` (nunca rebase)
-- **Gate:** G0–G5 na `main`. G6 no PR #6 (aguarda merge). **G7 implementado** (plano `docs/plans/2026-11-28-plano-g7.md`, D1–D16 aprovados; roadmap G7.1–G7.5 e F3.6 `[x]`); aguarda revisão do arquiteto
-- **Último commit verde:** `docs(g7): evidência do gate`. Do zero: test:schema ok; `bun run test` 582 pass (431 unit + 142 integração + 9 concorrência); typecheck, typecheck:tests, purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g7.md`
-- **Carga (`53d712c`):** 355 ops/s (3 inst., 100 wallets), 124 (hot wallet), 258 (1 inst.); 0 409, 0 lock timeout, ledger ok. Achados: outbox ≈ 40 eventos/s por instância (ADR-012 *Proposed*), hot wallet acima do gatilho da ADR-001 (ADR-013 *Proposed*)
-- **Imagens:** postgres:16.16-alpine · localstack/localstack:4.14.0 · quay.io/keycloak/keycloak:26.6.2 · oven/bun:1.4.5-slim
-- **Libs:** NestJS 12.6.3 · MikroORM 6.6.20 · @aws-sdk/client-sqs 3.1179.0 · zod 4.6.7 · TypeScript 7.0.2 · Bun 1.4.5 · jose 6.2.x · pino 10.4 (direto) · prom-client 15
-- **Como rodar:** testes → compose de testes `up -d --wait` + `bun run migration:up` + `bun run test`; carga → `bun run test:load`; dev → `docker compose up -d --wait --scale app=3` + `bun run smoke` (nesta máquina `env APP_PORTS=3100-3102 …` e `--base-port 3100`)
+- **Atualizado em:** 2026-11-28 21:10 BRT · por: Claude
+- **Branch:** `g8-hardening` (de `main` em `c620567`), só local; push/PR quando o arquiteto pedir. Merge na `main` por PR com merge commit
+- **Gate:** G0–G7 na `main` (G6 `2b6c947`, G7 `c620567`). **G8 implementado** (plano `docs/plans/2026-11-28-plano-g8.md`, D1–D14 na recomendação por pedido do arquiteto: "Crie um plano … e depois implemente"); roadmap G8.1–G8.7 `[x]`
+- **Decisões de negócio do arquiteto (23:24/23:27 BRT de 28/11 no relógio do projeto):** ADR-014 (um resultado por BET) e ADR-006 § Dono da wallet (1º provider que operar)
+- **Último commit verde:** `docs(g8): evidência do gate`. Do zero: test:schema ok (0001–0003); `bun run test` 626 pass; typecheck, typecheck:tests, purity ok. Evidência: `docs/reviews/2026-11-28-evidencia-g8.md`
+- **Imagens/libs:** sem mudança desde o G7 (postgres 16.16, localstack 4.14.0, keycloak 26.6.2, bun 1.4.5, MikroORM 6.6.20, pg 8.20)
+- **Como rodar:** testes → compose de testes `up -d --wait` + `bun run migration:up` + `bun run test`; dev → `docker compose up -d --wait --scale app=3` + `bun run smoke`
 - **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret`
-- **Próximo passo:** revisão do G7 pelo arquiteto; decisão sobre ADR-012/013 (propostas, nada implementado); merge do #6 e depois do G7
+- **Próximo passo:** revisão do G8 pelo arquiteto; ok para atualizar o `handoff.md` (texto no §5 do plano); decisão sobre ADR-012/013 (D-06, seguem *Proposed*)
 - **Bloqueios:** nenhum
 
 ## Aprendizados e armadilhas
@@ -31,6 +30,9 @@
 - Na nuvem, `docker build` da app falha com `SELF_SIGNED_CERT_IN_CHAIN` (proxy): construir `wagering-app:dev` com Dockerfile temporário que copia `/root/.ccr/ca-bundle.crt` (`--build-context ca=/root/.ccr`, `NODE_EXTRA_CA_CERTS`) e subir com `--no-build`. Docker Hub pode dar 429: repetir o `docker pull`.
 - Publisher da outbox espera 200 ms entre ciclos mesmo com lote cheio (`busyDelayMs`): teto ≈ 40 eventos/s por instância (REPORT de carga).
 - `bun run test` (preload + `--timeout 60000`) roda unit + integração + concorrência num processo só sem interferência (G7).
+- `pg` 8.x: `query_timeout` rejeita a query mas **não fecha** a conexão; o knex a devolve ao pool presa. Por isso `pg-connection-guard.ts` destrói o socket no `Query read timeout`.
+- Proxy TCP de teste (`test/support/fault-proxy.ts`): em `pause()` o FIN/RST de um lado não pode passar para o outro, senão a "partição" vira queda limpa e o teste passa sem o `query_timeout`.
+- `knex` loga `Connection Error: <SQL com valores> - <errno>` via `console.warn`; `driverOptions.log` do MikroORM troca esse logger.
 <!-- Fatos descobertos na implementação que não estão nos docs. Uma linha cada; remova se virar ADR/spec. -->
 
 - `CLAUDE.md` e `GEMINI.md` só importam `AGENTS.md`; não coloque regras neles.
@@ -128,3 +130,9 @@
 - Evidência: do zero: test:schema ALL PASSED; `bun run test` 582 pass/0 fail; typecheck, typecheck:tests, purity OK; `bun run test:load --scenario all` 3 cenários válidos (`53d712c`); `bun run smoke` 12/12. `docs/reviews/2026-11-28-evidencia-g7.md`.
 - Commit: `chore(g7): …` … `docs(g7): evidência do gate`
 - Pendências: revisão do arquiteto; decisão das ADR-012/013; merge do PR #6 e depois `git merge origin/main` na `g7-delivery` e PR do G7.
+
+### 2026-11-28 21:10 BRT · Claude · G8 (plano + F1–F13) — gate G8 concluído
+- Feito: plano `docs/plans/2026-11-28-plano-g8.md` cobrindo revisão A (M1–M6, B1–B5), revisão B (G1–G3, M1–M3, B1–B2) e conformidade (D-01…D-07, menos D-06). Erros de conexão transitórios e `INVARIANT` por classe SQLSTATE; timeouts de cliente e `idle_in_transaction_session_timeout`; consumer com pausa por probe, ordem do grupo e heartbeat; portão por wallet e health com pool próprio; ADR-014 e dono da wallet (migration 0003); primeira reversão vence no fluxo principal; 23505 no worker; inbox por provider; logs do knex sem SQL; testes herméticos; docs. O registro de que G6/G7 já estão na `main` (revisão A B5) fica no "Estado atual" acima; a correção da branch `review-conformidade` não foi mesclada.
+- Evidência: do zero (down -v/up): migration:up 0001–0003; test:schema ALL PASSED; `env -u BUN_OPTIONS bun run test` 626 pass/0 fail; typecheck, typecheck:tests, purity OK; repros r1–r4/r7 da revisão B com o comportamento corrigido. Cada teste novo foi rodado contra o `src/` da `main` antes e falhou.
+- Commit: `docs(g8): plano …` … `docs(g8): evidência do gate`
+- Pendências: revisão do arquiteto; push/PR; texto do `handoff.md`; ADR-012/013.
