@@ -7,6 +7,7 @@
 > Atualizado em 2026-11-28 15:28 BRT por pedido escrito do arquiteto ("Aprovo, pode alterar o handoff e implementar"), após o merge do G5 na `main` (PR #5, `4b7d53f`): plano do G6 aprovado.
 > Atualizado em 2026-11-28 16:16 BRT por pedido escrito do arquiteto ("aprovo e pode alterar o handoff e implementar"): plano do G7 aprovado. O G6 está implementado no PR #6, ainda não mergeado; o G7 parte da branch `g6-observability` e será atualizado com a `main` (merge) depois do merge do #6.
 > Atualizado em 2026-11-28 21:37 BRT por pedido escrito do arquiteto ("aprovo"): G8 (endurecimento depois das revisões A, B e de conformidade). G6 e G7 já estão na `main` (PR #6 `2b6c947`, PR #7 `c620567`).
+> Atualizado em 2026-11-28 22:08 BRT por pedido escrito do arquiteto ("aprovo a edição e o merge do PR"): G8 fechado (PR #8) e G9 (ADR-012 passo 3, pedido "Sim e faça o opcional" das 21:52 BRT) fechado com o merge do PR #9. Nenhuma fatia nova autorizada.
 
 ## Estado
 
@@ -21,7 +22,8 @@
 | G5 auth | ✅ fechado — merge na `main` (PR #5, `4b7d53f`); evidência em `docs/reviews/2026-11-28-evidencia-g5.md` |
 | G6 observabilidade + reconciliação | ✅ fechado — merge na `main` (PR #6, `2b6c947`); evidência em `docs/reviews/2026-11-28-evidencia-g6.md` |
 | G7 entrega | ✅ fechado — merge na `main` (PR #7, `c620567`); evidência em `docs/reviews/2026-11-28-evidencia-g7.md` |
-| **G8 endurecimento** | 🔨 **autorizado agora** (branch `g8-hardening`) |
+| G8 endurecimento | ✅ fechado — merge na `main` (PR #8, `f7c9367`); evidência em `docs/reviews/2026-11-28-evidencia-g8.md` |
+| G9 vazão da outbox | ✅ fechado — ADR-012 passo 3 e verificação final (PR #9); evidência em `docs/reviews/2026-11-28-evidencia-g9.md` |
 
 ## G8 — Endurecimento (autorizado)
 

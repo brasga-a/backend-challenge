@@ -128,3 +128,10 @@ Plano: [`docs/plans/2026-11-28-plano-g8.md`](../plans/2026-11-28-plano-g8.md) (D
 5. [x] F10–F12: inbox por provider; `messageId` ASCII visível; logs do knex sem SQL; 503 com mensagem fixa; testes herméticos.
 6. [x] F13: ADR-001/006/007/009/010/011 atualizadas, ADR-014 nova, ARCHITECTURE, spec/02, spec/04, design/01, design/03, guia do README.
 7. [x] **Evidência G8:** do zero, `test:schema` + `bun run test` verdes; repros r1–r4 e r7 da revisão B mostram o comportamento corrigido (`docs/reviews/2026-11-28-evidencia-g8.md`).
+
+## G9 — Vazão da outbox (ADR-012 passo 3) e verificação final
+
+Pedido do arquiteto em 2026-11-28 21:52 BRT ("Sim e faça o opcional"), depois do merge do G8 (PR #8).
+
+1. [x] **G9.1 Laços concorrentes:** `OutboxPublisher` com `lanes` (3 por instância), pool do publisher 4; teste unitário `outbox-lanes.test.ts` (falha na `main`).
+2. [x] **G9.2 Verificação final do zero:** migrations 0001–0004, `test:schema`, `bun run test`, typecheck, purity, `test:load --scenario all`, `bun run smoke` com 3 réplicas e confronto README §5/§14 (`docs/reviews/2026-11-28-evidencia-g9.md`).

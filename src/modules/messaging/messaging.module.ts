@@ -28,8 +28,13 @@ const CONSUMER_SQS = Symbol('CONSUMER_SQS');
 const PUBLISHER_SQS = Symbol('PUBLISHER_SQS');
 const PUBLISHER_ORM = Symbol('PUBLISHER_ORM');
 
-/** Pool pequeno e dedicado do publisher (ADR-005): não disputa conexões com o fluxo financeiro. */
-const PUBLISHER_POOL_MAX = 2;
+/**
+ * Laços concorrentes do publisher por instância (ADR-012 passo 3) e pool pequeno e dedicado (ADR-005): uma conexão
+ * por laço + 1 de folga, sem disputar com o fluxo financeiro. Por instância: 10 (financeiro) + 4 (publisher) +
+ * 2 (health) = 16; com 3 instâncias, 48 contra `max_connections` 100.
+ */
+const OUTBOX_PUBLISHER_LANES = 3;
+const PUBLISHER_POOL_MAX = OUTBOX_PUBLISHER_LANES + 1;
 
 /** Workers de fundo (design/02 § Processos e flags). A ordem da lista é a ordem de parada: consumer primeiro. */
 /** `select 1` com prazo de 1 s, fora do lock de qualquer wallet (plano do G8, D6). */
@@ -105,6 +110,7 @@ async function probeDatabase(orm: MikroORM): Promise<boolean> {
               crashAfterPublishBeforeMark: config.FAULT_INJECT === 'crash_after_publish_before_mark',
               resolveQueueUrl: () => resolveQueueUrl(publisherSqs, config.SQS_EVENTS_QUEUE_NAME),
               onPublishFailed: (count) => metrics.outboxPublishFailed(count),
+              lanes: OUTBOX_PUBLISHER_LANES,
             }),
           );
         }

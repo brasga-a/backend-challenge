@@ -117,6 +117,11 @@ export interface OutboxPublisherOptions {
   resolveQueueUrl: () => Promise<string>;
   /** Entradas que falharam neste ciclo (`outbox_publish_failures_total`, design/03). */
   onPublishFailed?: (count: number) => void;
+  /**
+   * Laços concorrentes nesta instância (ADR-012 passo 3). Cada um faz seu claim com `SKIP LOCKED`, então não pegam
+   * as mesmas linhas; cada um segura uma conexão do pool do publisher durante o lote. Padrão 1.
+   */
+  lanes?: number;
 }
 
 /**
@@ -125,7 +130,7 @@ export interface OutboxPublisherOptions {
  */
 export class OutboxPublisher implements BackgroundWorker {
   readonly name = 'outbox-publisher';
-  private readonly loop: PollingLoop;
+  private readonly loops: PollingLoop[];
   private queueUrl: string | undefined;
 
   constructor(
@@ -138,7 +143,8 @@ export class OutboxPublisher implements BackgroundWorker {
       if (this.queueUrl === undefined) throw new Error('fila de eventos não resolvida');
       return this.queueUrl;
     });
-    this.loop = new PollingLoop(
+    const lanes = Math.max(1, options.lanes ?? 1);
+    const makeLoop = (lane: number) => new PollingLoop(
       async () => {
         let failures = 0;
         const claimed = await publishOnce(this.store, sender, this.clock, {
@@ -164,17 +170,18 @@ export class OutboxPublisher implements BackgroundWorker {
       },
       200,
       1_000,
-      (error) => logEvent('error', 'outbox.cycle_failed', { error: describeError(error) }),
-      this.name,
+      (error) => logEvent('error', 'outbox.cycle_failed', { error: describeError(error), lane }),
+      lanes === 1 ? this.name : `${this.name}#${lane}`,
     );
+    this.loops = Array.from({ length: lanes }, (_, lane) => makeLoop(lane));
   }
 
   async start(): Promise<void> {
     this.queueUrl = await this.options.resolveQueueUrl();
-    this.loop.start();
+    for (const loop of this.loops) loop.start();
   }
 
   async stop(): Promise<void> {
-    await this.loop.stop();
+    await Promise.all(this.loops.map((loop) => loop.stop()));
   }
 }

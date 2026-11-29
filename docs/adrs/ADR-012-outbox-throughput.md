@@ -1,7 +1,7 @@
 # ADR-012: Vazão do OutboxPublisher
 
 ## Status
-Accepted — aceita pelo arquiteto em 2026-11-28 21:40 BRT ("aprovo"). Passos 1 e 2 implementados no G8; o passo 3 fica para a *Revisit condition* (lag p95 > 5 s depois de 1 e 2).
+Accepted — aceita pelo arquiteto em 2026-11-28 21:40 BRT ("aprovo"). Passos 1 e 2 implementados no G8. A *Revisit condition* disparou (lag máx. 29–35 s sob carga depois de 1 e 2) e o passo 3 foi implementado no G9 a pedido do arquiteto ("Sim e faça o opcional").
 
 ## Context
 FACT README §11: um worker publica os eventos pendentes, com publishers concorrentes, sem perder nem duplicar indefinidamente. ADR-005, *Revisit conditions*: `outbox_lag_seconds` p95 > 5 s no teste de carga.
@@ -20,7 +20,7 @@ FACT `EXPLAIN` com 16 442 pendentes: o claim lê todas as pendentes pelo `ix_out
 Em ordem de custo e risco, cada passo medido de novo com `bun run test:load`:
 1. **Sem espera com lote cheio:** `busyDelayMs = 0` quando o lote veio com 10 linhas **e todas foram publicadas**; espera de 200 ms quando veio incompleto ou com falha (com o SQS fora, não varre o backlog marcando tentativas). `PollingLoop` aceita `'more'` do `tick`. Não muda nenhuma garantia: cada lote continua numa transação curta com `SKIP LOCKED`.
 2. **Índice parcial** `CREATE INDEX ix_outbox_pending ON outbox_messages (occurred_at) WHERE published_at IS NULL` (migration **0004** com `down()`, porque a 0003 já é do G8; ADR-005 R7), para o `ORDER BY occurred_at LIMIT 10` ler 10 linhas em vez do backlog inteiro.
-3. **Mais vazão por instância:** 2 a 4 lotes concorrentes por instância (o `SKIP LOCKED` já garante que não pegam as mesmas linhas), com o pool do publisher ajustado e a conta `instâncias × pool < max_connections` refeita.
+3. **Mais vazão por instância:** 2 a 4 lotes concorrentes por instância (o `SKIP LOCKED` já garante que não pegam as mesmas linhas), com o pool do publisher ajustado e a conta `instâncias × pool < max_connections` refeita. **G9:** 3 laços (`OutboxPublisher` com `lanes: 3`), pool do publisher 4; por instância 10 + 4 + 2 (health) = 16, com 3 instâncias 48 contra `max_connections` 100. A ordem entre laços é aproximada, como entre instâncias (ADR-005 R2): consumidores usam `walletVersion` e `eventId`.
 
 ## Alternatives considered
 - **Lease (`locked_until`) com publicação fora da transação** (ADR-005, alternativa): tira a conexão do I/O, mas acrescenta estado e outro caminho de recuperação. Fica para depois dos passos 1 e 2.
