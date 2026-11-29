@@ -18,7 +18,10 @@ export interface PolicyInput {
   reference: WagerTransaction | null;
   /** Já existe reversão PROCESSED para a referência (consultado sob o lock da wallet). */
   referenceAlreadyReversed: boolean;
-  /** Já existe WIN/LOSS PROCESSED para a referência (ADR-014; consultado sob o lock da wallet). */
+  /**
+   * Já existe WIN/LOSS PROCESSED para a referência (consultado sob o lock da wallet). Para WIN/LOSS: qualquer um
+   * (ADR-014). Para REFUND/ROLLBACK de BET: só o resultado ainda não desfeito por ROLLBACK (ADR-007 R1).
+   */
   referenceAlreadySettled?: boolean;
 }
 
@@ -97,6 +100,10 @@ function checkReference({ tx, reference, referenceAlreadyReversed, referenceAlre
     }
     if (referenceAlreadyReversed) {
       return reject(FailureCode.AlreadyReversed);
+    }
+    // ADR-007 R1: BET com resultado não volta por REFUND/ROLLBACK; o provedor desfaz o WIN antes (ROLLBACK do WIN)
+    if (reference.kind === WagerTransactionKind.Bet && referenceAlreadySettled === true) {
+      return reject(FailureCode.ReferenceAlreadySettled);
     }
   }
   if (tx.isSettlement()) {

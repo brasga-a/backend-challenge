@@ -4,7 +4,7 @@ import { OutboxMessage } from '../../messaging/domain/outbox-message';
 import type { Wallet } from '../../wallet/domain/wallet';
 import type { ReferenceRetryPolicy } from '../domain/reference-retry-policy';
 import { settleWager } from '../domain/wager-settlement';
-import type { WagerTransaction } from '../domain/wager-transaction';
+import { type WagerTransaction, WagerTransactionKind } from '../domain/wager-transaction';
 
 /** O que a política precisa saber da referência, consultado sob o lock da wallet (ADR-007, ADR-014). */
 export interface ReferenceFacts {
@@ -20,7 +20,13 @@ export async function referenceFacts(
   if (reference === undefined) return { alreadyReversed: false, alreadySettled: false };
   const alreadyReversed =
     tx.isReversal() || tx.isSettlement() ? await repos.transactions.hasProcessedReversal(reference.id) : false;
-  const alreadySettled = tx.isSettlement() ? await repos.transactions.hasProcessedSettlement(reference.id) : false;
+  // resultado: qualquer WIN/LOSS PROCESSED conta (ADR-014); reversão da BET: só o resultado ainda não desfeito por
+  // ROLLBACK (ADR-007 R1, decisão do arquiteto no G8)
+  let alreadySettled = false;
+  if (tx.isSettlement()) alreadySettled = await repos.transactions.hasProcessedSettlement(reference.id);
+  else if (tx.isReversal() && reference.kind === WagerTransactionKind.Bet) {
+    alreadySettled = await repos.transactions.hasActiveSettlement(reference.id);
+  }
   return { alreadyReversed, alreadySettled };
 }
 

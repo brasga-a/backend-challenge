@@ -11,7 +11,7 @@ FACT README §7: WIN "pode referenciar a `BET` da mesma rodada"; LOSS "registra 
 - WIN/LOSS que referencia uma BET **já revertida** (REFUND/ROLLBACK `PROCESSED`) → `REJECTED / ALREADY_REVERSED`.
 - As duas checagens rodam sob o `FOR UPDATE` da wallet (`hasProcessedReversal`, `hasProcessedSettlement`), na ordem: contexto → kind → status → já revertida → já liquidada → saldo.
 - **Schema (migration 0003):** `uq_tx_single_settlement UNIQUE (reference_transaction_id) WHERE status='PROCESSED' AND kind IN ('WIN','LOSS')` e `ck_tx_settlement_resolved` (WIN/LOSS `PROCESSED` com referência externa precisa ter `reference_transaction_id`, senão o índice não compara NULL). Violação do índice → reexecuta uma vez em fork novo (como a ADR-007), log `warn` + `settlement_unique_violation_total`, no fluxo principal e no worker.
-- **Fora da regra:** WIN/LOSS sem referência (o README permite WIN sem referência) e reversões depois de WIN (interpretação 7, ADR-007 R1: BET → WIN → REFUND segue aceito).
+- **Fora da regra:** WIN/LOSS sem referência (o README permite WIN sem referência) A regra inversa (REFUND/ROLLBACK de BET com resultado → `REFERENCE_ALREADY_SETTLED`) está na ADR-007 (R1 promovido no G8).
 - Pendências: com a referência ausente, o WIN fica `PENDING_REFERENCE` (ADR-009); quando a BET chega, o resultado pendente mais antigo vence (ADR-009, ordem entre pendentes, também no fluxo principal).
 
 ## Alternatives considered

@@ -449,7 +449,7 @@ describe('um resultado por BET (ADR-014; decisão do arquiteto no G8)', () => {
     }
   });
 
-  test('o 1º resultado segue aceito; WIN sem referência não é afetado; REFUND depois de WIN segue aceito', () => {
+  test('o 1º resultado segue aceito; WIN sem referência não é afetado', () => {
     const bet = processedBet();
     const w = openWallet('1000.00');
     const first = makeTx({ kind: K.Win, ref: 'bet-1', amount: '50.00' });
@@ -458,9 +458,37 @@ describe('um resultado por BET (ADR-014; decisão do arquiteto no G8)', () => {
     const free = makeTx({ kind: K.Win, amount: '5.00', externalTransactionId: 'win-free' });
     settle(free, w, { alreadySettled: true });
     expect(free.status).toBe(S.Processed);
+  });
+});
+
+describe('BET com resultado não volta (ADR-007 R1; decisão do arquiteto no G8)', () => {
+  test('REFUND/ROLLBACK de BET com resultado ativo → REJECTED REFERENCE_ALREADY_SETTLED, sem lançamento', () => {
+    const bet = processedBet();
+    for (const kind of [K.Refund, K.Rollback]) {
+      const w = openWallet('1000.00');
+      const tx = makeTx({ kind, ref: 'bet-1', amount: '25.00', externalTransactionId: `rev-${kind}` });
+      const o = settle(tx, w, { reference: bet, alreadySettled: true });
+      expect(tx.status).toBe(S.Rejected);
+      expect(tx.failureCode).toBe(F.ReferenceAlreadySettled);
+      expect(o.ledgerEntry).toBeUndefined();
+      expect(w.balance.toString()).toBe('1000.00');
+    }
+  });
+
+  test('sem resultado ativo (nunca houve, ou o WIN foi desfeito por ROLLBACK) → REFUND aceito', () => {
+    const bet = processedBet();
+    const w = openWallet('1000.00');
     const refund = makeTx({ kind: K.Refund, ref: 'bet-1', amount: '25.00', externalTransactionId: 'refund-1' });
-    settle(refund, w, { reference: bet, alreadySettled: true }); // interpretação 7: reversão não olha o resultado
+    settle(refund, w, { reference: bet, alreadySettled: false });
     expect(refund.status).toBe(S.Processed);
+  });
+
+  test('já revertida tem prioridade sobre já liquidada', () => {
+    const bet = processedBet();
+    const w = openWallet('1000.00');
+    const tx = makeTx({ kind: K.Refund, ref: 'bet-1', amount: '25.00', externalTransactionId: 'refund-2' });
+    settle(tx, w, { reference: bet, alreadyReversed: true, alreadySettled: true });
+    expect(tx.failureCode).toBe(F.AlreadyReversed);
   });
 });
 

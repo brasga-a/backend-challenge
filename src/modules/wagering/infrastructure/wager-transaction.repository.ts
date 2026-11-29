@@ -46,6 +46,24 @@ export class MikroOrmWagerTransactionRepository implements WagerTransactionRepos
     return count > 0;
   }
 
+  async hasActiveSettlement(betId: string): Promise<boolean> {
+    const rows = await this.em.execute<{ found: number }[]>(
+      `select 1 as found
+         from wager_transactions s
+        where s.reference_transaction_id = ?
+          and s.status = 'PROCESSED'
+          and s.kind in ('WIN', 'LOSS')
+          and not exists (
+            select 1 from wager_transactions r
+             where r.reference_transaction_id = s.id
+               and r.status = 'PROCESSED'
+               and r.kind = 'ROLLBACK')
+        limit 1`,
+      [betId],
+    );
+    return rows.length > 0;
+  }
+
   async lockById(id: string): Promise<WagerTransaction | undefined> {
     const row = await this.em.findOne(WagerTransactionSchema, { id }, { lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });
     return row ? WagerTransactionMapper.toDomain(row) : undefined;

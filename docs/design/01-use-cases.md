@@ -51,7 +51,9 @@ em.transactional(async em => {             // `em` do callback; nunca o EM injet
      reference terminal → pendentes mais antigas da mesma referência (FOR UPDATE) são resolvidas antes,
                           com o mesmo código do worker (G8, ADR-009)
      alreadyReversed = reference e (reversão ou WIN/LOSS) ? repo.hasProcessedReversal(reference.id) : false
-     alreadySettled  = reference e WIN/LOSS ? repo.hasProcessedSettlement(reference.id) : false   // ADR-014
+     alreadySettled  = reference e WIN/LOSS ? repo.hasProcessedSettlement(reference.id)          // ADR-014
+                     : reference BET e REFUND/ROLLBACK ? repo.hasActiveSettlement(reference.id)      // ADR-007 R1
+                     : false
      outcome   = settleWager({ tx, wallet, reference, referenceAlreadyReversed, referenceAlreadySettled, now, ids, retryPolicy, correlationId, causationId })
        // cálculo puro do domínio: decide, aplica debit/credit na wallet em memória,
        // marca a tx (PROCESSED/REJECTED/PENDING_REFERENCE) e devolve ledgerEntry? + events[]

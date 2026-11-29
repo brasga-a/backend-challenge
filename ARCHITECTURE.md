@@ -170,7 +170,7 @@ Interpretações:
 4. ROLLBACK que deixaria saldo negativo → `REVERSAL_INSUFFICIENT_FUNDS` (distinto de `INSUFFICIENT_FUNDS`).
 5. Wallet inexistente → 422 `WALLET_NOT_FOUND` **sem persistir** (não há wallet para associar) e **sem reservar a key**: se a wallet for criada depois, o mesmo pedido é aplicado. No SQS: ack + log `warn` + métrica `wallet_not_found_total` (ADR-004).
 6. WIN/LOSS **com** `referenceExternalTransactionId` cuja BET ainda não chegou → `PENDING_REFERENCE` (mesma regra das reversões). Sem referência informada, WIN/LOSS são processados direto.
-7. Uma BET já liquidada por WIN continua aceitando REFUND/ROLLBACK (BET → WIN → REFUND devolve a aposta e mantém o prêmio). O README §7 não proíbe; reversões não olham o resultado (ADR-007). Registrado como limitação.
+7. **BET com resultado não volta** (ADR-007 R1, decisão do arquiteto no G8: "rejeitar qualquer liquidação depois da primeira na mesma BET"): REFUND/ROLLBACK de uma BET que tem WIN/LOSS `PROCESSED` ainda não desfeito por ROLLBACK → `REFERENCE_ALREADY_SETTLED`, sem ledger nem saldo. BET → WIN → ROLLBACK(WIN) → REFUND é aceito; BET → LOSS não volta mais (LOSS não tem ROLLBACK). A checagem roda sob o lock da wallet (resultado e reversão da mesma BET são da mesma wallet); não há índice no schema para ela.
 8. **Um resultado por BET** (ADR-014, decisão do arquiteto no G8): o segundo WIN/LOSS que referencia a mesma BET → `REFERENCE_ALREADY_SETTLED`; WIN/LOSS de uma BET já revertida → `ALREADY_REVERSED`. Índice único parcial `uq_tx_single_settlement` (migration 0003). WIN sem referência não entra na regra.
 9. **Dono da wallet** (ADR-006, decisão do arquiteto no G8): o primeiro provider que operar a wallet vira o dono (`wallets.owner_provider_id`, imutável); outro provider recebe `WALLET_NOT_FOUND`, igual a uma wallet inexistente.
 10. `WALLET_NOT_FOUND` (wallet inexistente ou de outro provider) **não publica** `WagerTransactionRejected`: não há transação gravada para rejeitar nem wallet para o agregado do evento (ADR-004 Decision 7; conformidade D-03).
@@ -307,7 +307,7 @@ Detalhes do envelope (G3):
 - UUIDs não são normalizados antes do `payloadHash` (ADR-004 R5): `walletId` em maiúsculas é aceito e vira `PLAYER_WALLET_MISMATCH`.
 - Outbox at-least-once: consumidores precisam deduplicar por `eventId`.
 - Reversão parcial fora de escopo.
-- REFUND/ROLLBACK de BET já liquidada por WIN é aceito (interpretação 7, ADR-007).
+- A regra "BET com resultado não volta" (interpretação 7) não tem constraint no schema, só a checagem sob o lock da wallet.
 - Dono da wallet = primeiro provider que operar (interpretação 9): um player que joga em dois providers precisa de uma wallet por provider, e como a wallet é única por `playerId + currency`, o segundo provider não consegue operar esse player nessa moeda.
 - `/metrics` é público na mesma porta da API (revisão A B4): não expõe dinheiro, ids nem `providerId` (labels são `kind`, `status`, `source`, `reason`), mas mostra volume e taxa de rejeição; em produção ficaria numa porta interna.
 - O portão por wallet é por instância: com N instâncias, uma wallet disputada ainda ocupa até N conexões (uma por instância) esperando o `FOR UPDATE`.

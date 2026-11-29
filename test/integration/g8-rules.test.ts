@@ -97,6 +97,55 @@ describe('ADR-014: um resultado por BET (revisão B M2, conformidade D-02)', () 
   });
 });
 
+describe('ADR-007 R1: BET com resultado não volta por REFUND/ROLLBACK (decisão do arquiteto no G8)', () => {
+  test.each([
+    ['BET → WIN → REFUND', K.Win, '50.00', K.Refund, '140.00'],
+    ['BET → WIN → ROLLBACK(BET)', K.Win, '50.00', K.Rollback, '140.00'],
+    ['BET → LOSS → REFUND', K.Loss, '0.00', K.Refund, '90.00'],
+  ])('%s: a reversão é rejeitada com REFERENCE_ALREADY_SETTLED e o saldo não muda', async (_l, result, amount, reversal, expected) => {
+    const ctx = await openWallet();
+    const bet = req(ctx, K.Bet, '10.00');
+    await send(bet);
+    expect((await send(req(ctx, result, amount, { referenceExternalTransactionId: bet.externalTransactionId }))).transaction.status).toBe(
+      S.Processed,
+    );
+    const rev = await send(req(ctx, reversal, '10.00', { referenceExternalTransactionId: bet.externalTransactionId }));
+    expect(rev.transaction.status).toBe(S.Rejected);
+    expect(rev.transaction.failureCode).toBe(FailureCode.ReferenceAlreadySettled);
+    expect(await balance(ctx.walletId)).toBe(expected);
+    await assertLedgerConsistent(ctx.walletId);
+  });
+
+  test('BET → WIN → ROLLBACK(WIN) → REFUND: com o WIN desfeito, o REFUND é aceito', async () => {
+    const ctx = await openWallet();
+    const bet = req(ctx, K.Bet, '10.00');
+    await send(bet);
+    const win = req(ctx, K.Win, '50.00', { referenceExternalTransactionId: bet.externalTransactionId });
+    await send(win);
+    const undo = await send(req(ctx, K.Rollback, '50.00', { referenceExternalTransactionId: win.externalTransactionId }));
+    expect(undo.transaction.status).toBe(S.Processed);
+    const refund = await send(req(ctx, K.Refund, '10.00', { referenceExternalTransactionId: bet.externalTransactionId }));
+    expect(refund.transaction.status).toBe(S.Processed);
+    expect(await balance(ctx.walletId)).toBe('100.00');
+    await assertLedgerConsistent(ctx.walletId);
+  });
+
+  test('WIN e REFUND da mesma BET em paralelo, em duas instâncias: só um é aplicado', async () => {
+    const ctx = await openWallet();
+    const bet = req(ctx, K.Bet, '10.00');
+    await send(bet);
+    const ref = { referenceExternalTransactionId: bet.externalTransactionId };
+    const results = await Promise.all([
+      send(req(ctx, K.Win, '50.00', ref), useCase),
+      send(req(ctx, K.Refund, '10.00', ref), otherInstance),
+    ]);
+    const processed = results.filter((r) => r.transaction.status === S.Processed);
+    expect(processed).toHaveLength(1);
+    expect(await balance(ctx.walletId)).toBe(processed[0]?.transaction.kind === K.Win ? '140.00' : '100.00');
+    await assertLedgerConsistent(ctx.walletId);
+  });
+});
+
 describe('ADR-006: dono da wallet = 1º provider que operar (revisão A M6)', () => {
   test('provider-b numa wallet do provider-a → WALLET_NOT_FOUND, nada gravado, saldo intacto', async () => {
     const ctx = await openWallet();

@@ -31,6 +31,8 @@ export interface WagerTransactionRepository {
   hasProcessedReversal(referenceTransactionId: string): Promise<boolean>;
   /** WIN/LOSS PROCESSED que referencia a transação (ADR-014). */
   hasProcessedSettlement(referenceTransactionId: string): Promise<boolean>;
+  /** WIN/LOSS PROCESSED que referencia a BET e ainda não foi desfeito por ROLLBACK PROCESSED (ADR-007 R1). */
+  hasActiveSettlement(betId: string): Promise<boolean>;
   /** `SELECT … FOR UPDATE` da transação (worker de pendências, depois do lock da wallet; ADR-009). */
   lockById(id: string): Promise<WagerTransaction | undefined>;
   /**
