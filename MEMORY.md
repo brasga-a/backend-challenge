@@ -136,3 +136,9 @@
 - Evidência: do zero (down -v/up): migration:up 0001–0003; test:schema ALL PASSED; `env -u BUN_OPTIONS bun run test` 626 pass/0 fail; typecheck, typecheck:tests, purity OK; repros r1–r4/r7 da revisão B com o comportamento corrigido. Cada teste novo foi rodado contra o `src/` da `main` antes e falhou.
 - Commit: `docs(g8): plano …` … `docs(g8): evidência do gate`
 - Pendências: revisão do arquiteto; push/PR; texto do `handoff.md`; ADR-012/013.
+
+### 2026-11-28 21:50 BRT · Claude · G8 (reversão depois de resultado + carga)
+- Feito: pedido do arquiteto ("rejeitar qualquer liquidação depois da primeira na mesma BET") estendido às reversões: REFUND/ROLLBACK de BET com WIN/LOSS `PROCESSED` não desfeito → `REFERENCE_ALREADY_SETTLED` (ADR-007 R1 promovido; `hasActiveSettlement`); ROLLBACK do WIN libera o REFUND.
+- Evidência: `bun run test` 634 pass/0 fail; `test:load --scenario all` 3 cenários válidos (A 320, B 128,5, C 269,9 ops/s); outbox de C não drenou em 900 s (ADR-012). `docs/reviews/2026-11-28-evidencia-g8.md` §4–5.
+- Commit: `feat(g8): BET com resultado não volta …` · `docs(g8): evidência da regra de reversão e da carga`
+- Pendências: as mesmas da entrada anterior.
