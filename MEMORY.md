@@ -7,15 +7,15 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 22:30 BRT · por: Claude
-- **Branch:** `g9-outbox-concurrency` (de `main` em `f7c9367`), PR aberto; merge na `main` fica com o arquiteto (PR com merge commit)
-- **Gate:** G0–G8 na `main` (G8 PR #8, merge `f7c9367`). **G9** = ADR-012 passo 3 (publisher com 3 laços concorrentes por instância), pedido do arquiteto ("Sim e faça o opcional")
+- **Atualizado em:** 2026-11-28 22:35 BRT · por: Claude
+- **Branch:** `docs-entrega` (de `main` em `85e2489`), PR com merge commit na `main` a pedido do arquiteto ("sim e aplique ao main")
+- **Gate:** G0–G9 na `main` (G9 PR #9, merge `85e2489`). `docs-entrega` só atualiza docs de entrega (README, ARCHITECTURE §15, REPORT da carga)
 - **Decisões de negócio do arquiteto:** ADR-014 (um resultado por BET), ADR-007 R1 (BET com resultado não volta), ADR-006 § Dono da wallet (1º provider que operar). ADR-012/013 Accepted
-- **Último commit verde:** `docs(g9): evidência final`. Do zero: test:schema ok (0001–0004); `bun run test` 639 pass; typecheck, typecheck:tests, purity ok; `test:load` 3 cenários válidos com outbox lag máx. ≤ 1,6 s; `bun run smoke` 12/12 com 3 réplicas. Evidência: `docs/reviews/2026-11-28-evidencia-g9.md`
+- **Último commit verde:** `85e2489`. Verificação do README num clone limpo: test:schema ok; unit 470 + integração 160 + concorrência 9 = 639 pass; typecheck, typecheck:tests, purity ok; dev 3 réplicas + `bun run smoke` 12/12; `test:load --scenario hot --duration 30` válido (163,5 ops/s, lag 0,1 s)
 - **Imagens/libs:** sem mudança desde o G7 (postgres 16.16, localstack 4.14.0, keycloak 26.6.2, bun 1.4.5, MikroORM 6.6.20, pg 8.20)
-- **Como rodar:** testes → compose de testes `up -d --wait` + `bun run migration:up` + `bun run test`; dev → `docker compose up -d --wait --scale app=3` + `bun run smoke`
+- **Como rodar:** testes → compose de testes `up -d --wait` + `bun run migration:up` + `bun run test`; dev → `docker compose up -d --wait --scale app=3` + `bun run smoke` + `docker compose down -v`
 - **Credenciais de dev:** clients `provider-a`, `provider-b`, `operator-cli`, secret `<client>-dev-secret`
-- **Próximo passo:** revisão e merge do PR do G9 pelo arquiteto; depois, nada obrigatório em aberto
+- **Próximo passo:** entrega do desafio; nada obrigatório em aberto
 - **Bloqueios:** nenhum
 
 ## Aprendizados e armadilhas
@@ -88,3 +88,9 @@
 - Evidência: do zero (down -v/up): migrations 0001–0004 sobem/descem; test:schema ALL PASSED; `bun run test` 639 pass/0 fail; typecheck, typecheck:tests, purity OK; `test:load --scenario all` válido (A 342,6 / B 134,1 / C 239,8 ops/s; outbox lag máx. 1,6 / 0,2 / 0,2 s); `bun run smoke` 12/12 com 3 réplicas (imagem construída com a CA do proxy). `test/unit/outbox-lanes.test.ts` falha na `main` (1 fail) e passa no G9.
 - Commit: `feat(g9): publisher da outbox com 3 laços …` · `docs(g9): evidência final`
 - Pendências: revisão e merge do PR do G9.
+
+### 2026-11-28 22:35 BRT · Claude · pós-G9 (verificação do README para a entrega)
+- Feito: README seguido do zero num clone limpo da `main` (`85e2489`); enunciado no README igual ao original (`diff` vazio contra `6418ab9^`). Correções de texto desatualizado: README (estado G0–G9, migrations 0001 a 0004, números da carga do G9 e ADR-012 resolvida, `docker compose down -v` do dev), ARCHITECTURE §15 (números do G9), `test/load/REPORT.md` (seção "Rodada final (G9)" no topo; rodada do G7 mantida como histórico).
+- Evidência: test:schema ALL PASSED; test:unit 470 pass; test:integration 160 pass; test:concurrency 9 pass; typecheck, typecheck:tests, purity OK; `docker compose up -d --wait --scale app=3` (imagem com a CA do proxy) + `bun run smoke` 12/12; curl manual do README → 201; `test:load --scenario hot --duration 30` VÁLIDA (163,5 ops/s, p99 306 ms, lag 0,1 s).
+- Commit: `docs: README e relatório de carga atualizados para a entrega`
+- Pendências: nenhuma.

@@ -4,7 +4,7 @@ Serviço financeiro que processa apostas (`BET`, `WIN`, `LOSS`, `REFUND`, `ROLLB
 
 > Este arquivo tem duas partes: este **guia** (setup, comandos, decisões de interpretação) e, mais abaixo, o **[enunciado original do desafio](#enunciado-do-desafio-original)**, sem nenhuma alteração. As decisões técnicas estão no [`ARCHITECTURE.md`](ARCHITECTURE.md) e nas [ADRs](docs/adrs/README.md).
 
-**Estado:** gates G0–G7 concluídos ([roadmap](docs/gates/roadmap.md)). Evidência de cada gate em [`docs/reviews/`](docs/reviews/) (`evidencia-g3` … `evidencia-g7`).
+**Estado:** gates G0–G9 concluídos ([roadmap](docs/gates/roadmap.md)). Evidência de cada gate em [`docs/reviews/`](docs/reviews/) (`evidencia-g3` … `evidencia-g9`).
 
 ## Pré-requisitos
 
@@ -21,7 +21,7 @@ bun install
 
 # infraestrutura de testes (PostgreSQL, LocalStack, Keycloak; ADR-008)
 docker compose -f docker-compose.test.yml up -d --wait
-bun run migration:up          # 0001 e 0002; bun run migration:down reverte até zero (só no banco de testes)
+bun run migration:up          # 0001 a 0004; bun run migration:down reverte até zero (só no banco de testes)
 bun run test:schema           # constraints do schema direto no SQL
 
 bun run test:unit             # domínio, regras, Money, hash canônico (sem infraestrutura)
@@ -33,7 +33,7 @@ bun run typecheck             # código (tsc estrito)
 bun run typecheck:tests       # testes
 bun run check:domain-purity   # domain/ sem NestJS, MikroORM, pg, AWS SDK
 
-# do zero (como no critério de saída do G7)
+# do zero (apaga os volumes do compose de testes)
 docker compose -f docker-compose.test.yml down -v
 ```
 
@@ -44,6 +44,8 @@ Todo teste de integração e concorrência termina em `assertLedgerConsistent` (
 ```
 docker compose up -d --wait --scale app=3
 bun run smoke                 # roteiro de demonstração contra as 3 réplicas
+
+docker compose down -v        # desliga o dev e apaga os volumes
 ```
 
 O serviço `migrate` roda as migrations uma vez antes das réplicas subirem. Cada réplica tem HTTP, consumer SQS, publisher da outbox e worker de pendências ligados; elas disputam o trabalho pelo banco (`FOR UPDATE` por wallet, `SKIP LOCKED` na outbox). Se a porta 3000 estiver ocupada: `env APP_PORTS=3100-3102 docker compose up -d --wait --scale app=3` e `bun run smoke --base-port 3100`.
@@ -97,7 +99,7 @@ bun run test:load --scenario hot --duration 30      # distributed | hot | single
 
 Sobe as instâncias por `Bun.spawn` contra o compose de testes, gera BET/WIN/LOSS/REFUND (60/30/5/5) por HTTP em laço fechado, mede no cliente e no `/metrics`, e **invalida a rodada** se o ledger, a reconciliação ou a idempotência falharem. Metodologia, números e análise: [`test/load/REPORT.md`](test/load/REPORT.md).
 
-Resultado da rodada oficial (4 vCPU compartilhadas por app, banco e gerador): **355 ops/s** com 3 instâncias e 100 wallets (p99 241 ms), **124 ops/s** numa wallet só (hot wallet, p99 423 ms), 0 erros 5xx, 0 conflitos e ledger/reconciliação consistentes em todas as wallets. O gargalo encontrado foi a **outbox** (≈ 40 eventos/s por instância, lag de minutos sob carga contínua, nenhum evento perdido), registrado como limitação e proposta na [ADR-012](docs/adrs/ADR-012-outbox-throughput.md).
+Rodada final (G9, 4 vCPU compartilhadas por app, banco e gerador): **343 ops/s** com 3 instâncias e 100 wallets (p99 252 ms), **134 ops/s** numa wallet só (hot wallet, p99 328 ms), **240 ops/s** com 1 instância, 0 erros 5xx, 0 conflitos e ledger/reconciliação consistentes em todas as wallets. No G7 a **outbox** era o gargalo (≈ 40 eventos/s por instância, lag de até 351 s, nenhum evento perdido); a [ADR-012](docs/adrs/ADR-012-outbox-throughput.md) resolveu (sem espera com lote cheio, índice parcial e 3 laços concorrentes por instância) e o lag máximo sob carga caiu para **1,6 s**.
 
 ## Interpretações adotadas
 

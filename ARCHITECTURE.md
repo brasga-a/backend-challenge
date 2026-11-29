@@ -289,7 +289,7 @@ Detalhes do envelope (G3):
 ## 15. Testes
 
 - `bun test` como runner; integração e concorrência contra **PostgreSQL, LocalStack e Keycloak reais** (`docker-compose.test.yml`, ADR-008). Suíte completa: `bun run test` (preload do env de teste + `--timeout 60000`; `bun test` puro não carrega o preload).
-- Números no fim do G7: 431 testes unitários, 26 arquivos de integração, C1–C8 de concorrência (`docs/reviews/2026-11-28-evidencia-g7.md`).
+- Números no fim do G9: 639 testes (470 unitários, 160 de integração em 30 arquivos, 9 de concorrência cobrindo C1–C8), em `docs/reviews/2026-11-28-evidencia-g9.md`.
 - Multi-instância: os testes sobem **3 processos** da aplicação com `Bun.spawn` em portas distintas (C4, C8, carga).
 - Crash: *fault injection* por env (`FAULT_INJECT=crash_after_commit_before_ack`, `crash_after_publish_before_mark`) → `SIGKILL` no ponto exato.
 - Todo teste de integração e concorrência termina em `assertLedgerConsistent` (`wallet.balance == saldo reconstruído pelo ledger`, cadeia e versões).
