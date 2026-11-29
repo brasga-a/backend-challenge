@@ -94,6 +94,28 @@ SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,exte
 SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,status,result_balance_amount,processed_at)
   VALUES (gen_random_uuid(),'provider-a','tx-12','k12',repeat('b',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','BET',1.00,'BRL','PROCESSED',99.00,now())$$, '23514');
 
+-- 0003: um resultado (WIN/LOSS) PROCESSED por BET (ADR-014)
+INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,reference_transaction_id,status,result_balance_amount,result_balance_currency,processed_at)
+VALUES (gen_random_uuid(),'provider-a','tx-13','k13',repeat('d',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','WIN',50.00,'BRL','tx-1','00000000-0000-0000-0000-0000000000f1','PROCESSED',140.00,'BRL',now());
+SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,reference_transaction_id,status,result_balance_amount,result_balance_currency,processed_at)
+  VALUES (gen_random_uuid(),'provider-a','tx-14','k14',repeat('d',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','LOSS',0.00,'BRL','tx-1','00000000-0000-0000-0000-0000000000f1','PROCESSED',140.00,'BRL',now())$$, '23505');
+-- 0003: WIN com referência PROCESSED sem reference_transaction_id (o índice não compararia NULL)
+SELECT pg_temp.expect_fail($$INSERT INTO wager_transactions (id,provider_id,external_transaction_id,idempotency_key,payload_hash,wallet_id,player_id,round_id,game_id,kind,amount,currency,reference_external_transaction_id,status,result_balance_amount,result_balance_currency,processed_at)
+  VALUES (gen_random_uuid(),'provider-a','tx-15','k15',repeat('d',64),'00000000-0000-0000-0000-00000000000a','00000000-0000-0000-0000-0000000000a1','r1','g1','WIN',5.00,'BRL','tx-1','PROCESSED',145.00,'BRL',now())$$, '23514');
+-- 0003: dono da wallet não pode ser "internal" e, uma vez definido, não muda (ADR-006)
+SELECT pg_temp.expect_fail($$UPDATE wallets SET owner_provider_id = 'internal' WHERE id='00000000-0000-0000-0000-00000000000a'$$, '23514');
+UPDATE wallets SET owner_provider_id = 'provider-a' WHERE id='00000000-0000-0000-0000-00000000000a';
+SELECT pg_temp.expect_fail($$UPDATE wallets SET owner_provider_id = 'provider-b' WHERE id='00000000-0000-0000-0000-00000000000a'$$, '23514');
+SELECT pg_temp.expect_fail($$UPDATE wallets SET owner_provider_id = NULL WHERE id='00000000-0000-0000-0000-00000000000a'$$, '23514');
+
+-- 0004: índice parcial das pendentes da outbox (ADR-012)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE indexname = 'ix_outbox_pending'
+                  AND indexdef LIKE '%(occurred_at) WHERE (published_at IS NULL)%') THEN
+    RAISE EXCEPTION 'ix_outbox_pending ausente ou diferente';
+  END IF;
+END $$;
+
 -- inbox duplicada
 INSERT INTO inbox_messages (consumer_name, message_id, payload_hash) VALUES ('c','m1',repeat('a',64));
 SELECT pg_temp.expect_fail($$INSERT INTO inbox_messages (consumer_name, message_id, payload_hash) VALUES ('c','m1',repeat('a',64))$$, '23505');

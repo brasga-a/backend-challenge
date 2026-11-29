@@ -12,6 +12,8 @@ export interface WalletRow {
   version: number;
   createdAt: Date;
   updatedAt: Date;
+  /** Migration 0003 (ADR-006 § Dono da wallet). */
+  ownerProviderId: string | null;
 }
 
 export interface LedgerEntryRow {
@@ -38,6 +40,7 @@ export const WalletSchema = new EntitySchema<WalletRow>({
     version: { type: 'integer' },
     createdAt: { type: 'Date', columnType: 'timestamptz' },
     updatedAt: { type: 'Date', columnType: 'timestamptz' },
+    ownerProviderId: { type: 'string', columnType: 'text', nullable: true },
   },
 });
 

@@ -23,6 +23,7 @@
 | `wallet_not_found_total` | counter | `source` |
 | `idempotency_unique_retry_total` | counter | `constraint` |
 | `reversal_unique_violation_total` | counter | — |
+| `settlement_unique_violation_total` | counter | — (G8: 23505 em `uq_tx_single_settlement`, ADR-014) |
 | `wager_processing_duration_seconds` | histogram | `source`, `status` |
 | `outbox_lag_seconds` | gauge | — |
 | `outbox_pending_messages` | gauge | — |

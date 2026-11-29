@@ -33,6 +33,30 @@ async function waitAcked(messageId: string, timeoutMs = 10_000) {
 }
 
 describe('consumer SQS com inbox', () => {
+  test('mesmo messageId de dois providers (G8, revisão A M3) → as duas operações são aplicadas', async () => {
+    const wa = await createWalletHttp(app.baseUrl, '100.00');
+    const wb = await createWalletHttp(app.baseUrl, '100.00');
+    const sharedId = `msg-${newId().slice(-6)}`; // contador próprio de cada provedor
+    const fromA = newMessage(wa, {}, sharedId);
+    const extB = `ext-${newId()}`;
+    const fromB = newMessage(wb, { providerId: 'provider-b', externalTransactionId: extB, idempotencyKey: `provider-b:${extB}` }, sharedId);
+    await sendWagerMessage(sqs, queues.wagerUrl, fromA);
+    // dedupId próprio do provider-b: o FIFO deduplica por fila, não por provider (spec/04)
+    await sendWagerMessage(sqs, queues.wagerUrl, fromB, { dedupId: `provider-b:${sharedId}` });
+    const extA = (fromA['data'] as { externalTransactionId: string }).externalTransactionId;
+    await pollUntil(async () => ((await txByExternal('provider-a', extA))?.status === 'PROCESSED' ? true : undefined), {
+      timeoutMs: 15_000,
+      what: 'BET do provider-a',
+    });
+    await pollUntil(async () => ((await txByExternal('provider-b', extB))?.status === 'PROCESSED' ? true : undefined), {
+      timeoutMs: 15_000,
+      what: 'BET do provider-b',
+    });
+    expect(await balanceOf(wa.walletId)).toBe('75.00');
+    expect(await balanceOf(wb.walletId)).toBe('75.00');
+    await assertLedgerConsistent(wa.walletId, wb.walletId);
+  }, 30_000);
+
   test('BET pela fila → PROCESSED, 1 lançamento, inbox com processed_at, mensagem apagada', async () => {
     const w = await createWalletHttp(app.baseUrl, '100.00');
     const msg = newMessage(w);

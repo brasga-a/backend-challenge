@@ -45,6 +45,7 @@ describe('mensagem de entrada (README §10; plano do G4, D4)', () => {
     ['kind desconhecido', withData({ kind: 'JACKPOT' }), 'VALIDATION_ERROR'],
     ['walletId que não é uuid', withData({ walletId: 'w-1' }), 'VALIDATION_ERROR'],
     ['messageId acima de 128', JSON.stringify({ ...readme, messageId: 'm'.repeat(129) }), 'VALIDATION_ERROR'],
+    ['messageId com espaço (G8, revisão A B2)', JSON.stringify({ ...readme, messageId: 'msg 123' }), 'VALIDATION_ERROR'],
   ];
   for (const [name, body, code] of invalid) {
     test(`${name} → ${code}`, () => {

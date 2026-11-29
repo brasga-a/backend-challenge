@@ -28,7 +28,19 @@ export interface MappedError {
 }
 
 const INTERNAL = 'INTERNAL_INVARIANT_VIOLATION';
-const transient = (code: string, message: string): MappedError => ({ status: 503, code, message, retryable: true });
+/**
+ * 503 com mensagem fixa por código: a mensagem do erro pode vir do driver ou do pool (SQL, valores, host) e não
+ * vai para o provedor (plano do G8, D14). O detalhe fica no log.
+ */
+const transient = (code: string, _detail?: string): MappedError => ({
+  status: 503,
+  code,
+  message:
+    code === 'LOCK_TIMEOUT'
+      ? 'wallet ocupada; reenvie com a mesma Idempotency-Key'
+      : 'serviço temporariamente indisponível; reenvie com a mesma Idempotency-Key',
+  retryable: true,
+});
 
 /** Tabela de status de spec/03 e ADR-010 §2: o status decide se pode reenviar; o code diz por quê. */
 export function mapError(error: unknown): MappedError {

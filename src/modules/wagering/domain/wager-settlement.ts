@@ -19,6 +19,8 @@ export interface SettlementInput {
   wallet: Wallet; // travada (FOR UPDATE) pelo chamador
   reference: WagerTransaction | null;
   referenceAlreadyReversed: boolean;
+  /** ADR-014. */
+  referenceAlreadySettled?: boolean;
   now: Date;
   ids: IdGenerator;
   retryPolicy: ReferenceRetryPolicy;

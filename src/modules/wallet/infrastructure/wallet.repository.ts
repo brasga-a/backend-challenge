@@ -38,6 +38,15 @@ export class MikroOrmWalletRepository implements WalletRepository {
       );
     }
   }
+
+  async saveOwner(wallet: Wallet): Promise<void> {
+    const owner = wallet.ownerProviderId;
+    if (owner === undefined) throw new InvariantViolationError(`wallet ${wallet.id} sem dono para gravar`);
+    const affected = await this.em.nativeUpdate(WalletSchema, { id: wallet.id, ownerProviderId: null }, { ownerProviderId: owner });
+    if (affected !== 1) {
+      throw new InvariantViolationError(`dono da wallet ${wallet.id} já definido (UPDATE afetou ${affected} linhas)`);
+    }
+  }
 }
 
 export class MikroOrmLedgerRepository implements LedgerRepository {

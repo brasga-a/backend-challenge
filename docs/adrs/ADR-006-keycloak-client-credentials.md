@@ -11,6 +11,8 @@ Keycloak no Compose com realm importado (`infra/keycloak/realm.json`). Chamadore
 
 **Política de leitura (D8, promove R5):** `GET /wagering/transactions/:id` e `GET /providers/:providerId/...` devolvem ao papel `provider` só transações com `provider_id` igual ao do token; de outro provider → **404** (não confirma existência). `GET /wallets/:id` e `GET /wallets/:id/ledger` são **só `operator`**. A fila fica fora desta ADR (canal interno confiável, ADR-011).
 
+**Dono da wallet (G8; decisão do arquiteto em 2026-11-28 23:24 e 23:27 BRT; revisão A M6).** A wallet nasce sem dono (`POST /wallets` do enunciado não muda). O **primeiro provider que operar** a wallet (qualquer `POST /wagering/transactions` ou mensagem da fila, mesmo rejeitada) vira o dono, gravado em `wallets.owner_provider_id` sob o `FOR UPDATE` e na mesma transação da operação. Outro provider recebe a mesma resposta de wallet inexistente (`WALLET_NOT_FOUND`, 422 pela API; ack + log pela fila; nada persiste, a key não é reservada), como a leitura devolve 404: não confirma que a wallet existe. O dono não muda depois de definido (trigger `trg_wallet_owner_immutable`, migration 0003) e não conta como mudança de `version`. Backfill da 0003: o provider da primeira operação não interna de cada wallet.
+
 ## Alternatives considered
 - **Better-Auth** — biblioteca que guarda usuários/senhas no próprio banco; contraria §2.
 - **Clerk** — IdP externo, mas SaaS: não sobe no Compose, avaliador precisa de conta/chaves, testes dependem de internet, M2M cobrado por criação de token.

@@ -12,6 +12,8 @@ export interface WalletRepository {
   insert(wallet: Wallet): Promise<void>;
   /** `UPDATE … WHERE id = ? AND version = ?`; affectedRows ≠ 1 → InvariantViolationError (ADR-002 R3). */
   updateBalance(wallet: Wallet, expectedVersion: number): Promise<void>;
+  /** Grava o dono recém-definido: `UPDATE … WHERE id = ? AND owner_provider_id IS NULL`; ≠ 1 linha → invariante. */
+  saveOwner(wallet: Wallet): Promise<void>;
 }
 
 export interface LedgerRepository {
@@ -27,6 +29,10 @@ export interface WagerTransactionRepository {
   insert(tx: WagerTransaction): Promise<void>;
   /** Já existe reversão PROCESSED para a referência (consultado sob o lock da wallet; ADR-007). */
   hasProcessedReversal(referenceTransactionId: string): Promise<boolean>;
+  /** WIN/LOSS PROCESSED que referencia a transação (ADR-014). */
+  hasProcessedSettlement(referenceTransactionId: string): Promise<boolean>;
+  /** WIN/LOSS PROCESSED que referencia a BET e ainda não foi desfeito por ROLLBACK PROCESSED (ADR-007 R1). */
+  hasActiveSettlement(betId: string): Promise<boolean>;
   /** `SELECT … FOR UPDATE` da transação (worker de pendências, depois do lock da wallet; ADR-009). */
   lockById(id: string): Promise<WagerTransaction | undefined>;
   /**
@@ -146,12 +152,20 @@ export class LockTiming {
   }
 }
 
+export interface FinancialOptions {
+  /**
+   * Wallet que a transação vai travar. Com ela, a transação passa antes por um portão por wallet da instância
+   * (plano do G8, D9): só uma por wallet pega conexão do pool; as outras esperam fora do pool.
+   */
+  walletId?: string;
+}
+
 export interface TransactionRunner {
   /**
    * Transação financeira: `em.fork()` novo, READ COMMITTED, `SET LOCAL lock_timeout = '2s'` e
    * `statement_timeout = '5s'` (ADR-001). Erros do banco saem normalizados (DatabaseError, LockTimeoutError…).
    */
-  financial<T>(work: (repos: Repositories) => Promise<T>): Promise<T>;
+  financial<T>(work: (repos: Repositories) => Promise<T>, options?: FinancialOptions): Promise<T>;
   /** Transação comum (criação de wallet, gravação de FAILED). */
   transaction<T>(work: (repos: Repositories) => Promise<T>): Promise<T>;
   /** Leituras fora de transação, num fork próprio. */

@@ -11,7 +11,8 @@ Uma transação referenciada pode ter **no máximo uma reversão `PROCESSED`**, 
 
 - `ck_tx_reversal_resolved` (migration 0002) exige `reference_transaction_id` em toda reversão `PROCESSED`, para o índice não deixar NULL escapar (R3).
 - Violação de `uq_tx_single_reversal` → reexecuta uma vez em fork novo; sob o lock vira `REJECTED / ALREADY_REVERSED` + `WagerTransactionRejected`; log `warn` + `reversal_unique_violation_total` (R2).
-- **Não** adotamos `REFERENCE_ALREADY_SETTLED` (R1): o README §7 não proíbe REFUND/ROLLBACK de uma BET já liquidada por WIN. Fica como limitação documentada (ARCHITECTURE §8, interpretação 7).
+- **BET com resultado não volta (R1 promovido no G8, decisão do arquiteto em 2026-11-28 23:24 BRT: "rejeitar qualquer liquidação depois da primeira na mesma BET"):** REFUND/ROLLBACK que referencia uma BET com WIN/LOSS `PROCESSED` ainda não desfeito por ROLLBACK `PROCESSED` → `REJECTED / REFERENCE_ALREADY_SETTLED` + `WagerTransactionRejected`, sem ledger nem saldo. O provedor desfaz o WIN (ROLLBACK do WIN) e então reverte a BET. Consulta `hasActiveSettlement` sob o lock da wallet, depois de `alreadyReversed` (já revertida tem prioridade). Sem índice no schema: resultado e reversão da mesma BET são da mesma wallet, então o `FOR UPDATE` serializa as duas. O caminho inverso (resultado depois de reversão, ou dois resultados) é a ADR-014.
+- **Worker (G8; conformidade D-04):** a mesma violação no `PendingReferenceWorker` também reexecuta uma vez na hora e conta `reversal_unique_violation_total`, em vez de esperar o lease de 30 s.
 
 ## Alternatives considered
 - **Interpretação literal (uma por tipo)** — permite crédito duplo REFUND+ROLLBACK sobre a mesma BET.
@@ -21,7 +22,7 @@ Regra mais estrita que o enunciado; documentada como interpretação.
 
 ## Risk
 
-**R1. Crédito duplo por referências diferentes da mesma rodada.** Nível: **grave**. A regra protege só a mesma referência. Uma BET já liquidada por WIN ainda aceita REFUND (ou ROLLBACK da BET): BET 10 → WIN 20 → REFUND 10 devolve a aposta e mantém o prêmio. É exatamente o crédito duplo que esta ADR quer evitar, só que por outro caminho.
+**R1. Crédito duplo por referências diferentes da mesma rodada.** Nível: **grave**. *Promovido à Decision no G8* (só para resultados que referenciam a BET; WIN sem referência na mesma rodada segue fora). A regra protege só a mesma referência. Uma BET já liquidada por WIN ainda aceita REFUND (ou ROLLBACK da BET): BET 10 → WIN 20 → REFUND 10 devolve a aposta e mantém o prêmio. É exatamente o crédito duplo que esta ADR quer evitar, só que por outro caminho.
 
 *Suggest*: rejeitar REFUND/ROLLBACK de uma BET que tenha WIN/LOSS `PROCESSED` na mesma rodada (referenciando a BET ou com o mesmo `round_id`) com um novo código `REFERENCE_ALREADY_SETTLED`; o provedor deve primeiro fazer ROLLBACK do WIN. A consulta roda sob o lock da wallet, como `alreadyReversed`. Registrar como interpretação no ARCHITECTURE §8 e cobrir com teste unitário (BET → WIN → REFUND rejeitado; BET → WIN → ROLLBACK(WIN) → REFUND aceito).
 

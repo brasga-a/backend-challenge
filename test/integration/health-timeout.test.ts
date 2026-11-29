@@ -6,9 +6,13 @@ import { pollUntil } from '../support/poll';
 // dentro do timeout de 1 s (design/03) e volta a 200 depois. Pausa o PostgreSQL compartilhado: os arquivos
 // do bun test rodam em série, e o teste sempre despausa no fim.
 // Teste de infraestrutura: não cria wallet, então dispensa assertLedgerConsistent (handoff do G3).
+// respeita COMPOSE_PROJECT_NAME (compose de testes com outro nome de projeto; revisão A B3)
+const project = process.env['COMPOSE_PROJECT_NAME'];
 const compose = (...args: string[]) =>
-  Bun.spawn(['docker', 'compose', '-f', 'docker-compose.test.yml', ...args, 'postgres'], { stdout: 'ignore', stderr: 'pipe' })
-    .exited;
+  Bun.spawn(['docker', 'compose', ...(project ? ['-p', project] : []), '-f', 'docker-compose.test.yml', ...args, 'postgres'], {
+    stdout: 'ignore',
+    stderr: 'pipe',
+  }).exited;
 
 let app: RunningApp;
 beforeAll(async () => {

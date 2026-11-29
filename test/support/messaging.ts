@@ -45,7 +45,7 @@ export async function ledgerCount(walletId: string): Promise<number> {
 export async function inboxRow(messageId: string): Promise<{ payload_hash: string; processed_at: Date | null } | undefined> {
   const [row] = (await testDb()`
     select payload_hash, processed_at from inbox_messages
-     where consumer_name = 'wager-transactions-consumer' and message_id = ${messageId}
+     where consumer_name like 'wager-transactions-consumer:%' and message_id = ${messageId}
   `) as { payload_hash: string; processed_at: Date | null }[];
   return row;
 }

@@ -43,7 +43,7 @@ NestJS: `app.enableShutdownHooks()` + `OnApplicationShutdown` nos workers.
 Decisão: [ADR-005](../adrs/ADR-005-outbox-skip-locked.md). Pool de conexões pequeno e dedicado; cliente SQS com `maxAttempts = 1`, `requestTimeout = 5 s`.
 
 ```
-loop (intervalo 200 ms quando achou trabalho, 1 s quando vazio):
+loop (sem espera depois de lote cheio e todo publicado, ADR-012; 200 ms depois de lote incompleto ou com falha; 1 s quando vazio):
   em.transactional:
     SET LOCAL statement_timeout = '10s'; SET LOCAL idle_in_transaction_session_timeout = '10s';
     rows = SELECT * FROM outbox_messages

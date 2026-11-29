@@ -7,14 +7,21 @@ import { DatabaseError, InvariantViolationError, LockTimeoutError, TransientErro
 export type PersistenceErrorAction =
   | { type: 'RETRY_ONCE'; constraint: string } // 23505 em uq_tx_provider_key / uq_tx_provider_external
   | { type: 'ALREADY_REVERSED_RETRY' } // 23505 em uq_tx_single_reversal
+  | { type: 'ALREADY_SETTLED_RETRY' } // 23505 em uq_tx_single_settlement (ADR-014)
   | { type: 'LOCK_TIMEOUT' } // 55P03
-  | { type: 'TRANSIENT' } // 57014, conexão, pool
-  | { type: 'INVARIANT' } // 23514, P0001, outro 23505, affectedRows ≠ 1
+  | { type: 'TRANSIENT' } // 08/25/40/53/57/58, conexão, pool, código desconhecido
+  | { type: 'INVARIANT' } // classes 22/23/42/P0/XX, outro 23505, affectedRows ≠ 1
   | { type: 'UNKNOWN' }; // não é erro de persistência: propaga
 
 const IDEMPOTENCY_CONSTRAINTS = new Set(['uq_tx_provider_key', 'uq_tx_provider_external']);
-/** Classe 08 = conexão; 53 = recursos insuficientes; 57P0x = servidor encerrando. */
-const TRANSIENT_STATES = new Set(['57014', '57P01', '57P02', '57P03', '53300', '53400']);
+
+/**
+ * Classes SQLSTATE determinísticas (ADR-010 §3, plano do G8 D2): repetir a mesma operação dá o mesmo erro,
+ * então é bug ou dado impossível → FAILED. 22 dado, 23 integridade, 42 sintaxe/privilégio, P0 raise, XX interno.
+ * Todo o resto (08 conexão, 25 estado da transação, 40 deadlock/serialização, 53 recursos, 55 lock,
+ * 57 operador/timeout, 58 sistema, código novo) é transitório: o provedor pode reenviar (ADR-010 R1).
+ */
+const INVARIANT_CLASSES = new Set(['22', '23', '42', 'P0', 'XX']);
 
 export function classifyPersistenceError(error: unknown): PersistenceErrorAction {
   if (error instanceof LockTimeoutError) return { type: 'LOCK_TIMEOUT' };
@@ -26,13 +33,10 @@ export function classifyPersistenceError(error: unknown): PersistenceErrorAction
   if (sqlState === '23505') {
     if (constraint !== undefined && IDEMPOTENCY_CONSTRAINTS.has(constraint)) return { type: 'RETRY_ONCE', constraint };
     if (constraint === 'uq_tx_single_reversal') return { type: 'ALREADY_REVERSED_RETRY' };
+    if (constraint === 'uq_tx_single_settlement') return { type: 'ALREADY_SETTLED_RETRY' };
     return { type: 'INVARIANT' };
   }
   if (sqlState === '55P03') return { type: 'LOCK_TIMEOUT' };
-  if (sqlState !== undefined && (TRANSIENT_STATES.has(sqlState) || sqlState.startsWith('08'))) return { type: 'TRANSIENT' };
-  if (sqlState === '23514' || sqlState === 'P0001' || sqlState === '23503' || sqlState === '23502' || sqlState === '42501') {
-    return { type: 'INVARIANT' };
-  }
-  if (sqlState === undefined) return { type: 'TRANSIENT' }; // sem SQLSTATE: falha de conexão/pool do driver
-  return { type: 'INVARIANT' };
+  if (sqlState !== undefined && INVARIANT_CLASSES.has(sqlState.slice(0, 2))) return { type: 'INVARIANT' };
+  return { type: 'TRANSIENT' }; // conexão, pool, sem SQLSTATE ou código desconhecido
 }

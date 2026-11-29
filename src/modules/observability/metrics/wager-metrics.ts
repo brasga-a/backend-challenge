@@ -27,6 +27,7 @@ export class WagerMetrics {
   private readonly walletNotFound = this.counter('wallet_not_found_total', 'Operações para wallet inexistente', ['source']);
   private readonly uniqueRetries = this.counter('idempotency_unique_retry_total', '23505 tratado com reexecução (ADR-004)', ['constraint']);
   private readonly reversalViolations = this.counter('reversal_unique_violation_total', '23505 em uq_tx_single_reversal (ADR-007)', []);
+  private readonly settlementViolations = this.counter('settlement_unique_violation_total', '23505 em uq_tx_single_settlement (ADR-014)', []);
   private readonly processing = this.histogram(
     'wager_processing_duration_seconds',
     'Duração do processamento de uma operação, por origem e status/código',
@@ -74,6 +75,9 @@ export class WagerMetrics {
   }
   reversalUniqueViolation(): void {
     this.reversalViolations.inc();
+  }
+  settlementUniqueViolation(): void {
+    this.settlementViolations.inc();
   }
   processed(source: MetricSource, status: string, seconds: number): void {
     this.processing.observe({ source, status }, seconds);

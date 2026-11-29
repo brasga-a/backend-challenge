@@ -4,6 +4,9 @@ import { GetQueueAttributesCommand, GetQueueUrlCommand, SQSClient } from '@aws-s
 import { APP_CONFIG } from '../../../config/config.module';
 import type { AppConfig } from '../../../config/env.schema';
 
+/** ORM só do health, com pool de 2 conexões (health.module.ts). */
+export const HEALTH_ORM = Symbol('HEALTH_ORM');
+
 /** Cada checagem tem timeout próprio (1 s, design/03): o /ready responde 503 rápido em vez de pendurar. */
 const CHECK_TIMEOUT_MS = 1_000;
 
@@ -63,7 +66,7 @@ export class HealthService implements OnApplicationShutdown {
   private wagerQueueUrl: string | undefined;
 
   constructor(
-    @Inject(MikroORM) private readonly orm: MikroORM,
+    @Inject(HEALTH_ORM) private readonly orm: MikroORM,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {
     this.sqs = new SQSClient({
@@ -106,7 +109,8 @@ export class HealthService implements OnApplicationShutdown {
     );
   }
 
-  onApplicationShutdown(): void {
+  async onApplicationShutdown(): Promise<void> {
     this.sqs.destroy();
+    await this.orm.close(true);
   }
 }

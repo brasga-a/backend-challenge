@@ -34,7 +34,8 @@ describe('FAULT_INJECT=crash_after_publish_before_mark', () => {
       await faulty.proc.exited;
       expect(faulty.proc.signalCode).toBe('SIGKILL');
       const crashed = faulty.events('fault.crash_after_publish_before_mark')[0]?.['eventIds'] as string[];
-      expect(new Set(crashed)).toEqual(mine);
+      // só os eventos deste teste: linhas criadas por outro processo depois do isolateOutbox podem vir no lote (revisão A B3)
+      expect(new Set(crashed.filter((id) => mine.has(id)))).toEqual(mine);
       // nada foi marcado: o commit não aconteceu
       expect((await pendingOutbox(aggregates)).length).toBe(3);
 

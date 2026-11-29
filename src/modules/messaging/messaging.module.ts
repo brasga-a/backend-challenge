@@ -12,6 +12,7 @@ import {
   createConsumerSqsClient,
   createPublisherSqsClient,
   resolveQueueUrl,
+  resolveVisibilityTimeout,
 } from '../../infrastructure/sqs/sqs-clients';
 import type { BackgroundWorker } from '../../infrastructure/workers/worker';
 import { BACKGROUND_WORKERS, WorkersHost } from '../../infrastructure/workers/workers.host';
@@ -31,6 +32,22 @@ const PUBLISHER_ORM = Symbol('PUBLISHER_ORM');
 const PUBLISHER_POOL_MAX = 2;
 
 /** Workers de fundo (design/02 § Processos e flags). A ordem da lista é a ordem de parada: consumer primeiro. */
+/** `select 1` com prazo de 1 s, fora do lock de qualquer wallet (plano do G8, D6). */
+async function probeDatabase(orm: MikroORM): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), 1_000);
+  });
+  try {
+    return await Promise.race([
+      orm.em.fork().getConnection().execute('select 1').then(() => true, () => false),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 @Module({
   imports: [WageringModule],
   providers: [
@@ -64,8 +81,11 @@ const PUBLISHER_POOL_MAX = 2;
             resolveQueueUrl(consumerSqs, config.SQS_WAGER_QUEUE_NAME),
             resolveQueueUrl(consumerSqs, config.SQS_WAGER_DLQ_NAME),
           ]);
+          const visibilityTimeoutSeconds = await resolveVisibilityTimeout(consumerSqs, queueUrl);
           workers.push(
             new SqsWagerConsumer(consumerSqs, processWager, {
+              visibilityTimeoutSeconds,
+              databaseProbe: () => probeDatabase(orm),
               queueUrl,
               dlqUrl,
               waitTimeSeconds: RECEIVE_WAIT_SECONDS,

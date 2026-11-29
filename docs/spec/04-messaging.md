@@ -11,6 +11,8 @@
 ## Mensagem de entrada
 
 README §10. `MessageGroupId = data.walletId`, `MessageDeduplicationId = messageId`.
+
+`messageId` (G8, revisão A M3/B2): 1 a 128 caracteres ASCII visíveis (`^[!-~]{1,128}$`), a mesma regra do `MessageDeduplicationId`; fora disso → DLQ `VALIDATION_ERROR`. A inbox deduplica por `(consumerName, messageId)` com `consumerName = wager-transactions-consumer:<providerId>`, então dois providers podem usar o mesmo `messageId`. O FIFO, porém, deduplica por fila durante 5 min: produtores devem usar `messageId` único entre providers (UUID) ou `MessageDeduplicationId = "<providerId>:<messageId>"`, senão o SQS descarta a segunda mensagem em silêncio.
 O `messageId` do **corpo** é a chave da inbox (não o `MessageId` do SQS — ele muda por envio). Destino de cada caso (ack, retry, DLQ): ADR-011.
 `data.idempotencyKey` faz o papel do header HTTP.
 

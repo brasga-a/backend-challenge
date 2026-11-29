@@ -315,6 +315,11 @@ export class WagerTransaction {
     return this.referenceExternalTransactionId !== undefined;
   }
 
+  /** WIN/LOSS que referencia uma BET: o resultado da aposta (ADR-014: um só por BET). */
+  isSettlement(): boolean {
+    return (this.kind === WagerTransactionKind.Win || this.kind === WagerTransactionKind.Loss) && this.hasReference();
+  }
+
   matchesPayload(payloadHash: string): boolean {
     return this.payloadHash === payloadHash;
   }

@@ -14,10 +14,7 @@ export function processWagerObserver(metrics: WagerMetrics): ProcessWagerObserve
       metrics.uniqueRetry(constraint);
       logEvent('warn', 'wager.unique_retry', { constraint });
     },
-    reversalUniqueViolation: () => {
-      metrics.reversalUniqueViolation();
-      logEvent('warn', 'wager.unique_retry', { constraint: 'uq_tx_single_reversal' });
-    },
+    ...uniqueViolationObserver(metrics),
     failed: (transactionId, cause) => logEvent('error', 'wager.invariant_violation', { transactionId, error: describeError(cause) }),
     failedWriteFailed: (cause) => logEvent('error', 'wager.failed_write_failed', { error: describeError(cause) }),
     inboxDuplicate: (messageId) => {
@@ -39,7 +36,22 @@ export function pendingObserver(metrics: WagerMetrics): PendingObserver {
       }
       PendingReferenceWorker.log(r);
     },
+    ...uniqueViolationObserver(metrics),
     ...lockObserver(metrics),
+  };
+}
+
+/** 23505 nos índices de reversão única (ADR-007) e de resultado único (ADR-014), no fluxo principal e no worker. */
+function uniqueViolationObserver(metrics: WagerMetrics) {
+  return {
+    reversalUniqueViolation: () => {
+      metrics.reversalUniqueViolation();
+      logEvent('warn', 'wager.unique_retry', { constraint: 'uq_tx_single_reversal' });
+    },
+    settlementUniqueViolation: () => {
+      metrics.settlementUniqueViolation();
+      logEvent('warn', 'wager.unique_retry', { constraint: 'uq_tx_single_settlement' });
+    },
   };
 }
 

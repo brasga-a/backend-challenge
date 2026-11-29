@@ -18,6 +18,11 @@ export interface PolicyInput {
   reference: WagerTransaction | null;
   /** Já existe reversão PROCESSED para a referência (consultado sob o lock da wallet). */
   referenceAlreadyReversed: boolean;
+  /**
+   * Já existe WIN/LOSS PROCESSED para a referência (consultado sob o lock da wallet). Para WIN/LOSS: qualquer um
+   * (ADR-014). Para REFUND/ROLLBACK de BET: só o resultado ainda não desfeito por ROLLBACK (ADR-007 R1).
+   */
+  referenceAlreadySettled?: boolean;
 }
 
 export type Decision =
@@ -28,7 +33,8 @@ export type Decision =
 
 /**
  * Regras de negócio puras (README §7). Ordem de verificação:
- * wallet/player → moeda → referência (existência → mesmo contexto → kind → status → valor → já revertida) → saldo.
+ * wallet/player → moeda → referência (existência → mesmo contexto → kind → status → valor → já revertida →
+ * já liquidada) → saldo → teto do saldo.
  */
 export function decide(input: PolicyInput): Decision {
   const { tx, wallet } = input;
@@ -58,12 +64,15 @@ export function decide(input: PolicyInput): Decision {
   if (direction === LedgerDirection.Debit && !wallet.canDebit(tx.money)) {
     return reject(tx.isReversal() ? FailureCode.ReversalInsufficientFunds : FailureCode.InsufficientFunds);
   }
+  if (direction === LedgerDirection.Credit && !wallet.canCredit(tx.money)) {
+    return reject(FailureCode.BalanceLimitExceeded);
+  }
   return { type: 'APPLY', direction, referenceTransactionId: reference?.id };
 }
 
 type ReferenceCheck = { type: 'OK'; reference: WagerTransaction } | Exclude<Decision, { type: 'APPLY' | 'NO_BALANCE_EFFECT' }>;
 
-function checkReference({ tx, reference, referenceAlreadyReversed }: PolicyInput): ReferenceCheck {
+function checkReference({ tx, reference, referenceAlreadyReversed, referenceAlreadySettled }: PolicyInput): ReferenceCheck {
   if (reference === null) {
     return { type: 'WAIT_REFERENCE' };
   }
@@ -91,6 +100,19 @@ function checkReference({ tx, reference, referenceAlreadyReversed }: PolicyInput
     }
     if (referenceAlreadyReversed) {
       return reject(FailureCode.AlreadyReversed);
+    }
+    // ADR-007 R1: BET com resultado não volta por REFUND/ROLLBACK; o provedor desfaz o WIN antes (ROLLBACK do WIN)
+    if (reference.kind === WagerTransactionKind.Bet && referenceAlreadySettled === true) {
+      return reject(FailureCode.ReferenceAlreadySettled);
+    }
+  }
+  if (tx.isSettlement()) {
+    // ADR-014: um resultado por BET; BET já devolvida não ganha resultado depois
+    if (referenceAlreadyReversed) {
+      return reject(FailureCode.AlreadyReversed);
+    }
+    if (referenceAlreadySettled === true) {
+      return reject(FailureCode.ReferenceAlreadySettled);
     }
   }
   return { type: 'OK', reference };

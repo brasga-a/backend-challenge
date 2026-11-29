@@ -16,6 +16,7 @@ const DESIGN_03: { name: string; type: 'counter' | 'gauge' | 'histogram'; labels
   { name: 'wallet_not_found_total', type: 'counter', labels: ['source'] },
   { name: 'idempotency_unique_retry_total', type: 'counter', labels: ['constraint'] },
   { name: 'reversal_unique_violation_total', type: 'counter', labels: [] },
+  { name: 'settlement_unique_violation_total', type: 'counter', labels: [] },
   { name: 'wager_processing_duration_seconds', type: 'histogram', labels: ['source', 'status'] },
   { name: 'outbox_lag_seconds', type: 'gauge', labels: [] },
   { name: 'outbox_pending_messages', type: 'gauge', labels: [] },
@@ -25,7 +26,7 @@ const DESIGN_03: { name: string; type: 'counter' | 'gauge' | 'histogram'; labels
 ];
 
 describe('WagerMetrics', () => {
-  test('registra exatamente as 18 métricas de design/03, com tipo e labels', async () => {
+  test('registra exatamente as 19 métricas de design/03, com tipo e labels', async () => {
     const metrics = new WagerMetrics();
     const json = await metrics.registry.getMetricsAsJSON();
     const registered = json.map((m) => m.name).sort();

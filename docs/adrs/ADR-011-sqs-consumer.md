@@ -25,6 +25,11 @@ Long polling (`WaitTimeSeconds=20`, até 10 mensagens), `VisibilityTimeout = 30 
 
 **Limite:** redrive policy `maxReceiveCount = 5` → `wager-transactions-dlq.fifo` como rede de segurança para transitórios que nunca se resolvem.
 
+### Banco fora, ordem do grupo e visibilidade (G8)
+- **Pausa com o banco fora** (revisão B G3, revisão A M4): depois de um retry `TRANSIENT_UNAVAILABLE`, o consumer só volta a chamar `ReceiveMessage` quando um `select 1` (prazo 1 s) passa; entre probes espera 1, 2, 4, 8 e depois 10 s. Assim uma queda do PostgreSQL gasta no máximo uma tentativa por mensagem em voo, em vez de esgotar as 5 em ~62 s. `LOCK_TIMEOUT` não pausa (o banco está de pé).
+- **Ordem do grupo** (revisão A M1): quando uma mensagem do grupo recebe `RETRY`, as seguintes do mesmo grupo no lote não são processadas; voltam com o mesmo atraso (`ChangeMessageVisibility`), e o FIFO as entrega de novo na ordem original.
+- **Heartbeat de visibilidade** (revisão A M5, revisão B M3; R1): a cada 1/3 do `VisibilityTimeout` da fila (lido com `GetQueueAttributes` no boot), as mensagens do lote que ainda não têm destino ganham de novo o tempo inteiro (`ChangeMessageVisibilityBatch`). Não gasta `ApproximateReceiveCount`. A mensagem com destino decidido sai do heartbeat antes de o destino ser aplicado, para o heartbeat não sobrescrever o atraso de um retry.
+
 ### Envio explícito à DLQ (permanentes)
 `SendMessage` na DLQ com o corpo original, `MessageGroupId` = o da mensagem original, `MessageDeduplicationId` = `messageId` do corpo (ou o `MessageId` do SQS se o corpo for ilegível) e atributos `errorCode`, `originalMessageId`, `receiveCount`. **`DeleteMessage` só depois do `SendMessage` confirmado.** Se o envio falhar, não deleta: a mensagem volta pela visibilidade e, no limite, o redrive a leva à DLQ. Métrica `sqs_dlq_messages_total{reason}`.
 
@@ -46,7 +51,7 @@ A fila é canal interno confiável (README §2): não há autenticação por men
 Cada mensagem termina em exatamente um destino auditável. Duplicatas de envio à DLQ são possíveis (crash entre `SendMessage` e `DeleteMessage`) e deduplicadas pelo FIFO dentro de 5 min.
 
 ## Risk
-**R1. Processamento acima do `VisibilityTimeout`.** *Nível: moderado.* Com lock timeout de 2 s e statement timeout de 5 s uma mensagem não deveria passar de ~10 s, mas pausas longas a fariam reaparecer em outra instância. *Suggest*: manter a inbox sob o lock como garantia (a segunda vira replay) e medir `wager_processing_duration_seconds{source="sqs"}`.
+**R1. Processamento acima do `VisibilityTimeout`.** *Nível: moderado.* *(Heartbeat adotado no G8.)* Com lock timeout de 2 s e statement timeout de 5 s uma mensagem não deveria passar de ~10 s, mas pausas longas a fariam reaparecer em outra instância. *Suggest*: manter a inbox sob o lock como garantia (a segunda vira replay) e medir `wager_processing_duration_seconds{source="sqs"}`.
 
 ## Revisit conditions
 Mais de um consumer de negócio na mesma fila, ou tempo de processamento p99 acima de 10 s.

@@ -1,7 +1,7 @@
 # ADR-013: Hot wallet sob lock pessimista
 
 ## Status
-Proposed — achado do teste de carga do G7 (`test/load/REPORT.md`); aguarda decisão do arquiteto. **Nada implementado.**
+Accepted — aceita pelo arquiteto em 2026-11-28 21:40 BRT ("aprovo"). A decisão é manter o lock pessimista e registrar o limite; nada a implementar. No G8, o portão por wallet (ADR-001) tirou as esperas do pool, e o cenário B passou de 124 para 128,5 ops/s.
 
 ## Context
 FACT README §8: a unidade de concorrência é a `walletId`, e a estratégia de lock é livre, desde que justificada. ADR-001, *Revisit conditions*: carga com hot wallets ou p99 de lock wait > 100 ms no teste de carga.
@@ -14,7 +14,7 @@ FACT `test/load/REPORT.md`, cenário B (3 instâncias, 1 wallet, 32 usuários vi
 
 No cenário A (100 wallets), o lock wait p99 ficou em ≤ 100 ms.
 
-## Decision (proposta)
+## Decision
 **Manter o lock pessimista** (ADR-001) e registrar o limite como limitação conhecida: uma wallet faz no máximo ≈ 1 / (tempo segurado) operações por segundo. É aceitável para wallet de jogador, cuja concorrência real é baixa, mas não para wallets "da casa" ou de jackpot. Se uma wallet assim entrar no escopo, a evolução é, em ordem:
 1. **Reduzir o tempo segurado:** menos idas ao banco dentro do lock (INSERT de tx + ledger + outbox num único statement ou em `INSERT … SELECT`).
 2. **Fast path de replay sem lock** (ADR-001 R4 a): só ajuda reenvios, não operações novas; o cenário B não teve replays.
