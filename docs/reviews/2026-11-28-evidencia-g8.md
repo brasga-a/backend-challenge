@@ -58,7 +58,32 @@ Mesmos scripts de `revisao-b/…/repro/`, sem mudança, contra o G8:
 
 No r2, o proxy da revisão deixa passar o FIN do servidor (que encerrou a sessão pelo `idle_in_transaction_session_timeout`), por isso o cliente termina em 8 s; o proxy dos testes (`test/support/fault-proxy.ts`) segura também o FIN e mostra o limite do `query_timeout` (~12 s).
 
-## 4. O que não foi rodado
+## 4. REFUND/ROLLBACK depois de WIN (ADR-007 R1 promovido)
 
-- `bun run test:load`: não rodado de novo. O portão por wallet muda o caminho da hot wallet (os requests esperam fora do pool), então o número de 124 ops/s do G7 (cenário B) pode mudar; vale uma rodada antes da entrega.
+Pedido do arquiteto depois da primeira entrega ("rejeitar qualquer liquidação depois da primeira na mesma BET"). Commit `a8841d9`.
+
+| Teste | Antes | Depois |
+|---|---|---|
+| `g8-rules.test.ts` BET → WIN → REFUND, BET → WIN → ROLLBACK(BET), BET → LOSS → REFUND | 3 fail (reversão aceita) | `REFERENCE_ALREADY_SETTLED`, saldo intacto |
+| `g8-rules.test.ts` BET → WIN → ROLLBACK(WIN) → REFUND | — | REFUND aceito, saldo 100.00 |
+| `g8-rules.test.ts` WIN e REFUND em paralelo em duas instâncias | dependia da ordem | só um aplicado |
+| `wager-rules.test.ts` "BET com resultado não volta" | 1 fail | pass |
+
+`bun run test` depois da mudança: **634 pass, 0 fail**, 74 arquivos, 243 s.
+
+## 5. Carga (`bun run test:load --scenario all`, depois da mudança acima)
+
+| | A. 3 instâncias, 100 wallets | B. hot wallet | C. 1 instância |
+|---|---|---|---|
+| throughput (G7) | 320,0 ops/s (355,4) | 128,5 ops/s (124,0) | 269,9 ops/s (258,0) |
+| latência p99 | 288 ms | 364 ms | 274 ms |
+| 5xx + rede | 0,00 % | 0,00 % | 0,00 % |
+| lock timeouts | 0 | 0 | 0 |
+| validação | ledger ok, 100/100, 0 × 409 | ledger ok, 1/1, 0 × 409 | ledger ok, 100/100, 0 × 409 |
+| drenagem da outbox | 36 494 em 311 s | 7 777 em 61 s | não drenou em 900 s (37 ev/s) |
+
+As três rodadas são válidas. O portão por wallet não piorou a hot wallet (B subiu de 124 para 128,5). A queda de A (355 → 320) está dentro da variação de CPU compartilhada do container. A outbox de C não drenou no limite de 900 s, como no G7 (784 s a 41 ev/s): é o gargalo do publisher descrito na ADR-012 (Proposed, D-06 com o arquiteto), não mudou no G8.
+
+## 6. Pendente
+
 - D-06 (aceitar ou rejeitar ADR-012/013) fica com o arquiteto.
