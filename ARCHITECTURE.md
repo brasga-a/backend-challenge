@@ -2,17 +2,38 @@
 
 > Documento de decisões. Cada seção diz **o que** foi escolhido, **por quê**, e **o que custa** (trade-off).
 > O detalhamento executável está em [`docs/`](docs/README.md): `adrs/`, `spec/`, `design/`, `invariantes/`, `gates/`.
+> Siglas como **Gn** (gate do [roadmap](docs/gates/roadmap.md)), **Dn** (decisão de um plano em [`docs/plans/`](docs/plans/)), "conformidade D-n" e "revisão A/B" (relatórios em [`docs/reviews/`](docs/reviews/)) apontam para a origem de cada decisão; não é preciso lê-los para entender este documento.
+
+### Índice das decisões (ADRs)
+
+Todas *Accepted*. As ADRs são a fonte da verdade; este documento resume.
+
+| ADR | Decisão | Onde aqui |
+|---|---|---|
+| [001](docs/adrs/ADR-001-pessimistic-wallet-lock.md) | lock pessimista por wallet (`SELECT … FOR UPDATE`) antes de qualquer leitura | §5 |
+| [002](docs/adrs/ADR-002-mikroorm.md) | MikroORM com `EntitySchema`, `em.fork()` por operação, `numeric` como string | §2, §3, §4 |
+| [003](docs/adrs/ADR-003-money-bigint-strict-scale.md) | `Money` em `bigint` com escala estrita de 2 casas, sem normalizar | §4 |
+| [004](docs/adrs/ADR-004-idempotency-two-layers.md) | idempotência em duas camadas persistentes (inbox + transação) e `payloadHash` canônico | §6 |
+| [005](docs/adrs/ADR-005-outbox-skip-locked.md) | transactional outbox com `FOR UPDATE SKIP LOCKED` | §10 |
+| [006](docs/adrs/ADR-006-keycloak-client-credentials.md) | Keycloak com `client_credentials`; wallet tem dono (1º provider) | §8, §11 |
+| [007](docs/adrs/ADR-007-single-reversal-per-reference.md) | uma reversão por referência, de qualquer tipo; BET com resultado não volta | §8 |
+| [008](docs/adrs/ADR-008-test-environment-docker-compose.md) | compose de testes dedicado (PostgreSQL, LocalStack e Keycloak reais) | §15 |
+| [009](docs/adrs/ADR-009-pending-reference-retry.md) | referência ausente → `PENDING_REFERENCE` + worker com backoff e TTL | §9 |
+| [010](docs/adrs/ADR-010-error-contract.md) | contrato de erros: `failureCode`, status HTTP, `FAILED` | §7, §8.1, §12 |
+| [011](docs/adrs/ADR-011-sqs-consumer.md) | consumer SQS: classificação de erros, retry, DLQ e shutdown | §10 |
+| [012](docs/adrs/ADR-012-outbox-throughput.md) | vazão da outbox: sem espera com lote cheio, índice parcial, 3 laços por instância | §10 |
+| [013](docs/adrs/ADR-013-hot-wallet.md) | hot wallet: manter o lock pessimista e registrar o limite | §5, §16 |
+| [014](docs/adrs/ADR-014-single-settlement-per-bet.md) | um resultado (WIN/LOSS) por BET | §8 |
 
 ---
 
 ## 1. Visão geral
 
 ```
-                 ┌──────────────┐  client_credentials   ┌───────────┐
-  Provider ─────►│  Keycloak    │◄──────────────────────│ Provider  │
-  (máquina)      └──────────────┘        JWT            └─────┬─────┘
-                                                              │ HTTP + Bearer
-                                                              ▼
+  Provider / operator (máquinas) ──client_credentials──► Keycloak ──► JWT
+            │
+            │ HTTP + Bearer (JWT validado localmente via JWKS)
+            ▼
  ┌──────────────────────────── N instâncias (≥3) ─────────────────────────────┐
  │  HTTP Controller ─┐                                                       │
  │                   ├──► ProcessWagerTransactionUseCase ──► PostgreSQL       │
@@ -63,7 +84,7 @@ src/
     auth/            application/ infrastructure/ http/           (AuthGuard, TokenVerifierPort, Keycloak)
     observability/   health/ metrics/                             (WagerMetrics, MetricsSampler)
   main.ts            bootstrap HTTP + workers (HTTP_ENABLED, CONSUMER_ENABLED, OUTBOX_ENABLED, PENDING_WORKER_ENABLED)
-migrations/          SQL versionado (0001, 0002) + wrappers MikroORM com down()
+migrations/          SQL versionado (0001 a 0004) + wrappers MikroORM com down()
 scripts/             migrate, test-schema, check-domain-purity, smoke-dev
 test/                unit/ integration/ concurrency/ schema/ load/ support/
 ```
@@ -77,6 +98,8 @@ As entidades de domínio são **classes puras**; o mapeamento MikroORM usa `Enti
 ---
 
 ## 4. Dinheiro (`Money`)
+
+Decisão: [ADR-003](docs/adrs/ADR-003-money-bigint-strict-scale.md).
 
 - **Representação interna:** `bigint` em unidades menores (centavos), escala fixa 2. Exato, sem dependência externa, operações são só soma/subtração.
 - **Entrada:** string que casa `^(0|[1-9]\d{0,15})\.\d{2}$`. Rejeita `NaN`, `Infinity`, notação científica, vazio, sinal negativo, e qualquer escala ≠ 2 (inclusive `"25"` e `"25.5"`). Decisão: **escala estrita** em vez de normalizar — o contrato diz "sempre com escala fixa de 2 casas"; aceitar variações abre espaço para hashes de payload diferentes para o mesmo valor.
@@ -98,7 +121,7 @@ Por quê:
 - É a estratégia mais fácil de provar correta e de explicar.
 
 Trade-offs aceitos:
-- **Hot wallet** serializa: throughput por wallet ≈ 1 / tempo segurado. Medido no `test:load` (cenário B): **124 ops/s** numa wallet só, lock hold p99 ≤ 25 ms, espera p99 ≤ 0,5 s, 0 timeouts. Aceitável para wallet de jogador (concorrência real por jogador é baixa); wallet "da casa" fica para a [ADR-013](docs/adrs/ADR-013-hot-wallet.md).
+- **Hot wallet** serializa: throughput por wallet ≈ 1 / tempo segurado. Medido no `test:load` (cenário B): **134 ops/s** numa wallet só na rodada final do G9 (124 no G7), lock hold p99 ≤ 25 ms, espera p99 ≤ 0,5 s, 0 timeouts. Aceitável para wallet de jogador (concorrência real por jogador é baixa); wallet "da casa" fica para a [ADR-013](docs/adrs/ADR-013-hot-wallet.md).
 - **Pool:** 10 conexões por instância (`acquireTimeoutMillis` 1500 → 503 `TRANSIENT_UNAVAILABLE`) + 4 do publisher (3 laços + 1, ADR-012) + 2 do health; com 3 instâncias, 48 conexões contra `max_connections` 100.
 - Proteção contra espera infinita: `SET LOCAL lock_timeout = '2s'`, `statement_timeout = '5s'` e `idle_in_transaction_session_timeout = '3s'` (G8). Estouro → erro **transitório** (HTTP 503 / SQS retry), contabilizado em `wallet_lock_timeouts_total`.
 - **Partição de rede (G8):** os timeouts acima são do servidor; o driver tem `query_timeout` de 12 s e `keepAlive`, e a conexão que estoura o `query_timeout` é destruída (não volta ao pool). Numa partição depois do `FOR UPDATE`, o servidor solta o lock em ~3 s e o request termina em 503 em ~12 s (`test/integration/chaos-connection.test.ts`).
@@ -108,6 +131,28 @@ Defesa em profundidade no schema (o lock é a estratégia, o schema é a rede de
 - `CHECK (balance_amount >= 0)` na wallet;
 - `UNIQUE (wallet_id, wallet_version)` no ledger — um lost update produziria versão duplicada e falharia;
 - `version` só incrementa quando o saldo muda; o `UPDATE` da wallet usa `WHERE id = $1 AND version = $expected` como verificação adicional.
+
+### 5.1 Garantias no banco (schema)
+
+O enunciado (§5.9) pede unicidade, imutabilidade e não-negatividade **no schema**, não só no código. Cada garantia abaixo vale mesmo que o código tenha um bug; `bun run test:schema` exercita as constraints e os triggers direto no SQL ([`test/schema/schema-check.sql`](test/schema/schema-check.sql); [`spec/02-database.md`](docs/spec/02-database.md)).
+
+| Garantia | Como o banco garante | Migration |
+|---|---|---|
+| Saldo nunca negativo | `CHECK (balance_amount >= 0)` em `wallets`; `balance_before/after >= 0` no ledger | 0001 |
+| Ledger imutável (restrição 5) | triggers `trg_ledger_append_only` (`BEFORE UPDATE OR DELETE`) e `trg_ledger_no_truncate` → exceção | 0001 |
+| Aritmética do lançamento | `ck_ledger_arithmetic`: CREDIT ⇒ `after = before + amount`, DEBIT ⇒ `after = before − amount`; `amount > 0` | 0001 |
+| Sem lost update | `UNIQUE (wallet_id, wallet_version)` no ledger; um lançamento por transação (`UNIQUE (wallet_id, transaction_id)`) | 0001 |
+| Moeda do lançamento = moeda da wallet | FK composta `(wallet_id, currency) → wallets (id, currency)` | 0001 |
+| Idempotência persistente | `UNIQUE (provider_id, idempotency_key)` e `UNIQUE (provider_id, external_transaction_id)`; inbox com PK `(consumer_name, message_id)` | 0001 |
+| Uma reversão por referência (ADR-007) | índice único parcial `uq_tx_single_reversal (reference_transaction_id) WHERE status = 'PROCESSED' AND kind IN ('REFUND','ROLLBACK')` | 0001 |
+| Um resultado por BET (ADR-014) | índice único parcial `uq_tx_single_settlement … WHERE status = 'PROCESSED' AND kind IN ('WIN','LOSS')` | 0003 |
+| Estado terminal não muda | trigger `trg_tx_terminal` (UPDATE de `PROCESSED`/`REJECTED`/`FAILED` → exceção); `trg_tx_no_delete`, `trg_tx_no_truncate` | 0001 |
+| Coerência do registro | `ck_tx_failure_code` (só `REJECTED`/`FAILED` têm código), `ck_tx_processed_at`, `ck_tx_pending_schedule`, `ck_tx_reference_required`, `ck_tx_reversal_resolved`, `ck_tx_settlement_resolved`, `ck_tx_no_self_reference`, `ck_tx_opening_internal` | 0001–0003 |
+| Dono da wallet imutável (ADR-006) | `owner_provider_id` + trigger `trg_wallet_owner_immutable` | 0003 |
+| Uma wallet por jogador e moeda | `UNIQUE (player_id, currency)` | 0001 |
+| Dinheiro exato | `numeric(20,2)` em todas as colunas de valor; moeda `char(3)` com `CHECK` ISO-4217 | 0001 |
+
+Índices de trabalho: `ix_tx_pending_due` (pendências vencidas, parcial), `ix_tx_ref_external` (busca da referência), `ix_outbox_due` e `ix_outbox_pending` (claim da outbox, parciais em `published_at IS NULL`). Toda migration tem `down()`, testado com `migration:down` → `migration:up`.
 
 Alternativas descartadas: *optimistic locking* (muitos conflitos em hot wallet, retry complica o replay); *UPDATE atômico condicional* (rápido, mas o ledger precisa de `balance_before`, o que exige ler sob lock de qualquer forma).
 
@@ -168,7 +213,7 @@ Interpretações:
 2. `amount` de LOSS deve ser `"0.00"` ou igual ao valor apostado? Aceitamos qualquer valor ≥ 0 e **não movemos saldo**; o valor é só registro.
 3. Referência existente mas `REJECTED`/`FAILED` → `REFERENCE_NOT_PROCESSED` (terminal). Referência em `PENDING_REFERENCE` → a dependente também fica `PENDING_REFERENCE`.
 4. ROLLBACK que deixaria saldo negativo → `REVERSAL_INSUFFICIENT_FUNDS` (distinto de `INSUFFICIENT_FUNDS`).
-5. Wallet inexistente → 422 `WALLET_NOT_FOUND` **sem persistir** (não há wallet para associar) e **sem reservar a key**: se a wallet for criada depois, o mesmo pedido é aplicado. No SQS: ack + log `warn` + métrica `wallet_not_found_total` (ADR-004).
+5. Wallet inexistente → 422 `WALLET_NOT_FOUND` **sem persistir** (não há wallet para associar) e **sem reservar a key**: se a wallet for criada depois, o mesmo pedido é aplicado. No SQS: ack + log `warn` + métrica `wallet_not_found_total` (ADR-004, ADR-011).
 6. WIN/LOSS **com** `referenceExternalTransactionId` cuja BET ainda não chegou → `PENDING_REFERENCE` (mesma regra das reversões). Sem referência informada, WIN/LOSS são processados direto.
 7. **BET com resultado não volta** (ADR-007 R1, decisão do arquiteto no G8: "rejeitar qualquer liquidação depois da primeira na mesma BET"): REFUND/ROLLBACK de uma BET que tem WIN/LOSS `PROCESSED` ainda não desfeito por ROLLBACK → `REFERENCE_ALREADY_SETTLED`, sem ledger nem saldo. BET → WIN → ROLLBACK(WIN) → REFUND é aceito; BET → LOSS não volta mais (LOSS não tem ROLLBACK). A checagem roda sob o lock da wallet (resultado e reversão da mesma BET são da mesma wallet); não há índice no schema para ela.
 8. **Um resultado por BET** (ADR-014, decisão do arquiteto no G8): o segundo WIN/LOSS que referencia a mesma BET → `REFERENCE_ALREADY_SETTLED`; WIN/LOSS de uma BET já revertida → `ALREADY_REVERSED`. Índice único parcial `uq_tx_single_settlement` (migration 0003). WIN sem referência não entra na regra.
@@ -214,7 +259,7 @@ Decisão: [ADR-011](docs/adrs/ADR-011-sqs-consumer.md).
 - Negócio (incl. `WALLET_NOT_FOUND`) → ack · transitório → `ChangeMessageVisibility` com backoff · permanente (JSON/schema inválido, `OPENING`, conflito de idempotência, `FAILED`) → `SendMessage` à DLQ e `DeleteMessage` só após o envio confirmado.
 - Redrive `maxReceiveCount = 5` → DLQ como rede de segurança.
 - **G8:** com o banco fora, o consumer para de receber até um `select 1` passar (não gasta as 5 tentativas); depois de um retry no grupo, as seguintes do lote voltam junto (ordem FIFO); heartbeat estende a visibilidade das mensagens do lote que ainda não terminaram (`chaos-consumer.test.ts`, `consumer-heartbeat.test.ts`).
-- `SIGTERM`: para o polling, aguarda até 20 s; o que não terminar recebe `ChangeMessageVisibility(0)`.
+- `SIGTERM`: para o polling, aguarda até 20 s; o que não terminar recebe `ChangeMessageVisibility(0)` (`shutdown.test.ts`).
 
 ### Transactional Outbox
 Decisão: [ADR-005](docs/adrs/ADR-005-outbox-skip-locked.md).
@@ -223,6 +268,32 @@ Decisão: [ADR-005](docs/adrs/ADR-005-outbox-skip-locked.md).
 - Publishers concorrentes nunca pegam a mesma linha. Crash depois de publicar e antes do commit → republicação com o mesmo `eventId` (at-least-once); consumidores deduplicam por `eventId`.
 - Trade-off: a transação fica aberta durante uma chamada ao SQS (lote de 10, timeout de 5 s). Evolução: lease (`locked_until`) com publicação fora da transação se `outbox_lag_seconds` p95 > 5 s.
 - **Vazão medida:** no G7 (`test/load/REPORT.md`), ≈ 40 eventos/s por instância (lote de 10 + 200 ms entre ciclos mesmo com lote cheio), lag de até 351 s. No G8, com os passos 1 e 2 da [ADR-012](docs/adrs/ADR-012-outbox-throughput.md) (sem espera com lote cheio; índice parcial `ix_outbox_pending`), a drenagem depois da carga subiu para ≈ 1 235 eventos/s com 1 instância e ≈ 2 530 com 3, e o claim lê 10 linhas pelo índice (0,09 ms com 15 707 pendentes). Com o passo 3 (G9: 3 laços concorrentes por instância), o lag máximo sob carga contínua caiu para 1,6 s (3 instâncias) e 0,2 s (1 instância).
+
+### Shutdown gracioso
+
+No `SIGTERM`, o NestJS chama `beforeApplicationShutdown` do host dos workers, que para cada worker em ordem e só então fecha pools e clientes:
+- **Consumer:** como acima (carência de até 20 s, depois devolve a visibilidade).
+- **OutboxPublisher e PendingReferenceWorker:** param de iniciar ciclos e esperam o ciclo em andamento terminar (a transação dele faz commit ou rollback). Nada fica pela metade: linha de outbox não marcada volta a ser elegível pelo `SKIP LOCKED` em outra instância, e pendência com lease volta quando o lease de 30 s expira.
+- Um `SIGKILL` (sem shutdown) tem o mesmo resultado por construção, só que mais lento: é o que C5 e C8 provam.
+
+### Cenários de falha
+
+Os cenários do enunciado (§3) e o que acontece em cada um:
+
+| Falha | O que acontece | Prova |
+|---|---|---|
+| Mesma operação chega várias vezes (HTTP, SQS ou os dois) | a 2ª espera o lock da wallet e vira replay; nunca há 2º lançamento | C1 (50× em paralelo), `consumer-inbox.test.ts` |
+| Operação dependente antes da referência | `PENDING_REFERENCE` (202), worker aplica quando a referência chega | C7, `pending-worker.test.ts` |
+| Várias instâncias na mesma wallet | `FOR UPDATE` serializa; saldo nunca negativo | C2, C4 (3 processos) |
+| Processo morre **antes** do commit | rollback; a mensagem reaparece pela visibilidade e é processada uma vez | C8 |
+| Processo morre **depois** do commit e antes do ack | a mensagem reaparece; a inbox detecta a duplicata | C5 |
+| Publisher morre depois de publicar e antes de marcar | outra instância republica com o mesmo `eventId` (at-least-once) | C6, `fault-injection.test.ts` |
+| PostgreSQL fora | HTTP 503 `retryable`; consumer pausa sem gastar tentativas; health `ready` 503 | `chaos-consumer.test.ts`, `health-timeout.test.ts` |
+| Partição de rede no meio da transação | servidor solta o lock em ~3 s; request termina em 503 | `chaos-connection.test.ts` |
+| SQS fora | outbox agenda retry (`attempts`, `last_error`) e nada se perde; health `ready` 503 | `outbox-publisher.test.ts` |
+| Mensagem inválida ou envenenada | DLQ explícita (permanente) ou redrive após 5 recebimentos | `consumer-errors.test.ts` |
+| Reinício de todas as instâncias | fila e outbox drenam, cada mensagem aplicada uma vez | C8 |
+| Wallet disputada esgotando o pool | portão por wallet; as outras wallets seguem | `chaos-pool.test.ts` |
 
 ---
 
@@ -300,7 +371,7 @@ Detalhes do envelope (G3):
 
 ## 16. Limitações conhecidas
 
-- Hot wallet limitada pela serialização do lock: ≈ 124 ops/s numa wallet no ambiente da carga (ADR-013).
+- Hot wallet limitada pela serialização do lock: ≈ 134 ops/s numa wallet no ambiente da carga (G9; ADR-013).
 - **Outbox:** com a ADR-012 completa, o lag máximo medido sob carga é ≤ 1,6 s (era 351–783 s no G7), no ambiente de 4 vCPU compartilhadas. A ordem de publicação por agregado continua aproximada (ADR-005 R2).
 - Teste de carga só pela entrada HTTP, em laço fechado (cauda subestimada por *coordinated omission*) e com gerador, app e infraestrutura dividindo 4 vCPU; números servem para comparar cenários, não para dimensionar produção.
 - *Suggest* das ADRs que ficaram sem implementar: fast path de replay sem lock (ADR-001 R4 a), pools separados para HTTP/consumer/worker (só o health e o publisher têm pool próprio; o portão por wallet cobre o caso da wallet disputada), limite de tentativas da outbox (ADR-005 R5), versão do algoritmo de `payloadHash` (ADR-004).

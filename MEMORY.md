@@ -7,8 +7,8 @@
 ## Estado atual
 <!-- Reescreva esta seção inteira ao fim de cada sessão. Máx. ~30 linhas. -->
 
-- **Atualizado em:** 2026-11-28 22:35 BRT · por: Claude
-- **Branch:** `docs-entrega` (de `main` em `85e2489`), PR com merge commit na `main` a pedido do arquiteto ("sim e aplique ao main")
+- **Atualizado em:** 2026-11-28 22:45 BRT · por: Claude
+- **Branch:** `docs-architecture` (de `main` em `1314849`, merge do PR #10 `docs-entrega`), PR com merge commit na `main` a pedido do arquiteto ("SIm")
 - **Gate:** G0–G9 na `main` (G9 PR #9, merge `85e2489`). `docs-entrega` só atualiza docs de entrega (README, ARCHITECTURE §15, REPORT da carga)
 - **Decisões de negócio do arquiteto:** ADR-014 (um resultado por BET), ADR-007 R1 (BET com resultado não volta), ADR-006 § Dono da wallet (1º provider que operar). ADR-012/013 Accepted
 - **Último commit verde:** `85e2489`. Verificação do README num clone limpo: test:schema ok; unit 470 + integração 160 + concorrência 9 = 639 pass; typecheck, typecheck:tests, purity ok; dev 3 réplicas + `bun run smoke` 12/12; `test:load --scenario hot --duration 30` válido (163,5 ops/s, lag 0,1 s)
@@ -93,4 +93,10 @@
 - Feito: README seguido do zero num clone limpo da `main` (`85e2489`); enunciado no README igual ao original (`diff` vazio contra `6418ab9^`). Correções de texto desatualizado: README (estado G0–G9, migrations 0001 a 0004, números da carga do G9 e ADR-012 resolvida, `docker compose down -v` do dev), ARCHITECTURE §15 (números do G9), `test/load/REPORT.md` (seção "Rodada final (G9)" no topo; rodada do G7 mantida como histórico).
 - Evidência: test:schema ALL PASSED; test:unit 470 pass; test:integration 160 pass; test:concurrency 9 pass; typecheck, typecheck:tests, purity OK; `docker compose up -d --wait --scale app=3` (imagem com a CA do proxy) + `bun run smoke` 12/12; curl manual do README → 201; `test:load --scenario hot --duration 30` VÁLIDA (163,5 ops/s, p99 306 ms, lag 0,1 s).
 - Commit: `docs: README e relatório de carga atualizados para a entrega`
+- Pendências: nenhuma.
+
+### 2026-11-28 22:45 BRT · Claude · pós-G9 (ARCHITECTURE.md para a entrega)
+- Feito: PR #10 (`docs-entrega`) mergeado na `main` (`1314849`). ARCHITECTURE.md: índice das 14 ADRs e nota sobre siglas (Gn, Dn, revisões) no topo; diagrama do §1 sem o provider duplicado; §3 migrations 0001 a 0004; §4 cita a ADR-003; §5.1 "Garantias no banco" (constraints, índices parciais e triggers por migration, incluindo ledger append-only e terminal imutável); §10 "Shutdown gracioso" (consumer, publisher, worker) e "Cenários de falha" (falha → comportamento → teste); hot wallet 134 ops/s (G9); interpretação 5 cita ADR-011. Numeração das seções mantida (outros docs citam §N).
+- Evidência: só documentação; links do ARCHITECTURE conferidos; nomes de constraints/triggers conferidos contra `migrations/sql/0001–0004` e `test/schema/schema-check.sql`; nomes de testes conferidos em `test/integration` e `test/concurrency`.
+- Commit: `docs(architecture): garantias no banco, cenários de falha, shutdown e índice das ADRs`
 - Pendências: nenhuma.
